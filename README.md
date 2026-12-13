@@ -3,8 +3,10 @@
 Shift cash handover for stores and a variance dashboard for head office. It replaces the
 DSR workbook (one sheet per day plus `Main`) with two forms per store per day:
 
-- Morning shift: due 14:00 (Riyadh)
-- Night shift: due 02:00 the next day
+- **Morning shift**, due 14:00 (Riyadh): enters only the morning's own figures.
+- **Night shift**, due 02:00 the next day: enters the **full day**. That means the POS Z report,
+  each machine's end-of-day settlement, and all the cash for the day. The night shift's own share
+  is the full day minus the morning.
 
 Live prototype: https://hm-cash-handover.magictales64.workers.dev
 
@@ -14,22 +16,65 @@ Live prototype: https://hm-cash-handover.magictales64.workers.dev
 Net sales      = gross − returns              (Dine in + Drive thru + Online)
 Expected cash  = net − delivery apps − app payments − card machine settlements
 Cash variance  = counted cash − expected cash  (sheet row "Diff")
-Card variance  = card machines − POS card total (new: Mada/Visa/Master in POS vs the machines)
+Card variance  = card machines − POS card total (Mada/Visa/Master in POS vs the machines)
+Night share    = full day − morning, for every figure above
 ```
 
-`shared/recon.test.ts` checks this against 1 and 12 Nov 2026 from the sheet.
+Night rows store the full-day figures, and the night share is worked out when the data is read.
+A full day lower than the morning is refused, both in the form and by the API.
+`shared/recon.test.ts` checks the math against 1 and 12 Nov 2026 from the sheet.
 
 ## What gets flagged
 
+Admins set every threshold on the **Thresholds** page, and they are stored in D1.
+
 | Flag | Rule |
 | --- | --- |
-| Cash short / over | Cash variance beyond ±10 SAR; high above 50 |
-| Card machines ≠ POS | Card variance beyond ±10 SAR |
-| Cash and card off together | Both off by about the same amount in the same direction: a card sale settled in cash, and that cash is missing |
-| Cash share dropped | A day's cash share of sales is under 65% of the store's own 14-day average |
+| Cash short / over | Cash variance beyond the tolerance; high beyond the high level |
+| Card machines ≠ POS | Card variance beyond the tolerance |
+| Cash and card off together | Both off by about the same amount, in the same direction |
+| Cash share dropped | A day's cash share is below a set fraction of the store's 14-day average, and at least a set number of points lower |
 | Submitted late / Not submitted | Against the 14:00 and 02:00 deadlines |
 
-The thresholds are constants at the top of `shared/recon.ts` and `worker/index.ts`.
+The dashboard can be filtered by region, ROM, area manager and city. Rows can be grouped by store,
+area manager, ROM, city or region, and every column sorts.
+
+## Sign-in and security
+
+Nothing is hardcoded. Every login starts with a generated one-time password, which has to be
+replaced at first sign-in.
+
+- Passwords use PBKDF2-SHA256 with 100k iterations. Sessions are random tokens, stored only as
+  hashes, in an `HttpOnly; Secure; SameSite=Strict` `__Host-` cookie.
+- Rate limiting: the Workers rate limiter allows 10 sign-in attempts a minute per IP.
+- Lockout: 5 wrong passwords lock that username for 15 minutes. 30 failures from one IP lock that IP.
+- Every write needs a same-origin request. CSP, HSTS and the frame/sniff headers are set on the
+  API and on static files.
+- A store login can only read and write its own store. Admin routes check the role.
+- Changing or resetting a password signs out every session for that account.
+
+## Stores and logins
+
+The repo is public, so it holds no store list, staff names or credentials. Store data lives only in D1.
+
+1. Create the first admin. This prints SQL to run, and the one-time password to the terminal:
+   ```bash
+   node --experimental-strip-types scripts/create-admin.ts first.last "Full Name" > .admin.sql
+   npx wrangler d1 execute hm-cash-handover --remote --file .admin.sql && rm .admin.sql
+   ```
+2. Sign in, set a password, and open **Stores and logins** → **Import store list**.
+3. Copy the Store List tab of the Ops Structure workbook, header row included, and paste it in.
+   Stores are matched by Store ID. New stores get a login named after the ID, such as `b01`.
+   The one-time passwords appear once, with a CSV download.
+
+## Demo data
+
+`scripts/demo-history.ts` **wipes all submissions** and writes generated shifts with some planted
+problems. While it is loaded, the dashboard shows a "Demo data" badge. Before go-live, run:
+
+```bash
+npx wrangler d1 execute hm-cash-handover --remote --command "DELETE FROM submissions; DELETE FROM settings WHERE key = 'demo';"
+```
 
 ## Stack
 
@@ -38,11 +83,11 @@ Vue 3, Tailwind CSS v4 and motion-v on the front end, with two components adapte
 with D1, served from the same Worker as the static assets.
 
 ```
-src/        Vue app: login, store home, shift form, admin dashboard
-worker/     API: sessions, submissions, dashboard aggregates and flags
+src/        Vue app: login, password, store home, shift form, admin overview, logins, thresholds
+worker/     API: auth and throttling, store submissions, admin aggregates, flags and imports
 shared/     reconciliation math and API types, used by both sides
 migrations/ D1 schema
-scripts/    demo seed (stores, logins, ~5 weeks of shifts with planted problems)
+scripts/    first-admin bootstrap, demo history
 ```
 
 ## Run locally
@@ -50,15 +95,15 @@ scripts/    demo seed (stores, logins, ~5 weeks of shifts with planted problems)
 ```bash
 npm install
 npm run db:migrate:local
-npm run seed && npm run db:seed:local   # logins land in credentials.local.txt
-npm run preview                         # builds and serves on http://localhost:8787
+node --experimental-strip-types scripts/create-admin.ts admin "Admin" > .admin.sql
+npx wrangler d1 execute hm-cash-handover --local --file .admin.sql && rm .admin.sql
+npm run preview        # builds and serves on http://localhost:8787
+npm test
 ```
 
 ## Deploy
 
 ```bash
+npx wrangler d1 migrations apply hm-cash-handover --remote   # when the schema changes
 CLOUDFLARE_API_TOKEN=... npm run deploy
 ```
-
-Run `npx wrangler d1 migrations apply hm-cash-handover --remote` first when the schema changes.
-The seed **wipes all data**, so it's for the demo only.

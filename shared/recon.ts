@@ -104,6 +104,11 @@ export function computeTotals(i: ShiftInput): ShiftTotals {
   };
 }
 
+const DEFAULT_TERMINALS: { tid: string; channel: Channel }[] = [
+  { tid: "", channel: "dineIn" },
+  { tid: "", channel: "driveThru" },
+];
+
 export function emptyInput(terminals: { tid: string; channel: Channel }[]): ShiftInput {
   const zeros = <K extends string>(keys: readonly (readonly [K, string])[]) =>
     Object.fromEntries(keys.map(([k]) => [k, 0])) as Record<K, number>;
@@ -116,17 +121,64 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
     delivery: zeros(DELIVERY),
     app: zeros(APP_PAYMENTS),
     posCard: 0,
-    terminals: terminals.map((t) => ({ ...t, ...zeros(TERMINAL_FIELDS) })),
+    terminals: (terminals.length ? terminals : DEFAULT_TERMINALS).map((t) => ({ ...t, ...zeros(TERMINAL_FIELDS) })),
     cash: 0,
     cashier: "",
     notes: "",
   };
 }
 
-// ---- Variance rules -------------------------------------------------------
+// ---- Night shift = full day − morning ------------------------------------
+// The night form takes full-day figures (POS Z report, machines settled at close,
+// the whole day's cash). The night shift's own share is the difference.
 
-export const TOLERANCE = 10; // SAR: within ±10 counts as balanced
-export const HIGH = 50; // SAR: beyond this a shortage is high severity
+const TOTAL_KEYS = [
+  "gross", "returns", "net", "delivery", "app", "posCard", "terminal", "cash", "expectedCash", "cashDiff", "cardDiff",
+] as const satisfies readonly (keyof ShiftTotals)[];
+
+export function subtractTotals(day: ShiftTotals, morning: ShiftTotals | null): ShiftTotals {
+  if (!morning) return { ...day };
+  return Object.fromEntries(TOTAL_KEYS.map((k) => [k, round(day[k] - morning[k])])) as unknown as ShiftTotals;
+}
+
+// ---- Variance rules (thresholds are set by head office) --------------------
+
+export interface Settings {
+  tolerance: number; // SAR: within ± this, a shift counts as balanced
+  high: number; // SAR: beyond this, a variance is high severity
+  cashShareRatio: number; // flag a day when its cash share is below this fraction of the store's 14-day average
+  cashShareMinDrop: number; // ...and at least this many points (0.04 = 4 points) lower
+  linkedMatch: number; // cash and card gaps within this fraction of each other count as "together"
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  tolerance: 10,
+  high: 50,
+  cashShareRatio: 0.65,
+  cashShareMinDrop: 0.04,
+  linkedMatch: 0.15,
+};
+
+/** Bounds the admin form and the API both enforce. */
+export const SETTINGS_LIMITS: Record<keyof Settings, [number, number]> = {
+  tolerance: [0, 1000],
+  high: [1, 100000],
+  cashShareRatio: [0.1, 0.99],
+  cashShareMinDrop: [0, 0.5],
+  linkedMatch: [0, 1],
+};
+
+export function cleanSettings(raw: unknown): Settings {
+  const src = (raw ?? {}) as Record<string, unknown>;
+  const out = { ...DEFAULT_SETTINGS };
+  for (const k of Object.keys(SETTINGS_LIMITS) as (keyof Settings)[]) {
+    const v = Number(src[k]);
+    const [lo, hi] = SETTINGS_LIMITS[k];
+    if (Number.isFinite(v)) out[k] = Math.min(hi, Math.max(lo, v));
+  }
+  if (out.high < out.tolerance) out.high = out.tolerance;
+  return out;
+}
 
 export type Severity = "high" | "medium";
 export interface Flag {
@@ -136,8 +188,8 @@ export interface Flag {
   detail: string;
 }
 
-export function varianceState(diff: number): "ok" | "short" | "over" {
-  if (Math.abs(diff) <= TOLERANCE) return "ok";
+export function varianceState(diff: number, tolerance: number): "ok" | "short" | "over" {
+  if (Math.abs(diff) <= tolerance) return "ok";
   return diff < 0 ? "short" : "over";
 }
 
@@ -145,15 +197,15 @@ const sar = (v: number) =>
   `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Flags that can be read from one shift on its own. */
-export function shiftFlags(t: ShiftTotals): Flag[] {
+export function shiftFlags(t: ShiftTotals, s: Settings): Flag[] {
   const flags: Flag[] = [];
-  const cash = varianceState(t.cashDiff);
-  const cardOff = Math.abs(t.cardDiff) > TOLERANCE;
+  const cash = varianceState(t.cashDiff, s.tolerance);
+  const cardOff = Math.abs(t.cardDiff) > s.tolerance;
 
   // Cash and card off by about the same amount, in the same direction:
   // a card sale settled in cash (or the reverse) and the cash did not reach the drawer.
   if (cash !== "ok" && cardOff && Math.sign(t.cashDiff) === Math.sign(t.cardDiff) &&
-      Math.abs(t.cashDiff - t.cardDiff) <= Math.max(TOLERANCE, Math.abs(t.cardDiff) * 0.15)) {
+      Math.abs(t.cashDiff - t.cardDiff) <= Math.max(s.tolerance, Math.abs(t.cardDiff) * s.linkedMatch)) {
     flags.push({
       kind: "linked",
       severity: "high",
@@ -165,14 +217,14 @@ export function shiftFlags(t: ShiftTotals): Flag[] {
   if (cash === "short") {
     flags.push({
       kind: "cash_short",
-      severity: t.cashDiff < -HIGH ? "high" : "medium",
+      severity: t.cashDiff < -s.high ? "high" : "medium",
       label: "Cash short",
       detail: `${sar(t.cashDiff)} SAR vs expected`,
     });
   } else if (cash === "over") {
     flags.push({
       kind: "cash_over",
-      severity: t.cashDiff > HIGH ? "high" : "medium",
+      severity: t.cashDiff > s.high ? "high" : "medium",
       label: "Cash over",
       detail: `${sar(t.cashDiff)} SAR vs expected`,
     });
@@ -180,7 +232,7 @@ export function shiftFlags(t: ShiftTotals): Flag[] {
   if (cardOff) {
     flags.push({
       kind: "card_mismatch",
-      severity: Math.abs(t.cardDiff) > HIGH ? "high" : "medium",
+      severity: Math.abs(t.cardDiff) > s.high ? "high" : "medium",
       label: "Card machines ≠ POS",
       detail: `Machines ${sar(t.cardDiff)} SAR vs POS card`,
     });

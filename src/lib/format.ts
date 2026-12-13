@@ -28,3 +28,12 @@ export function countdown(ms: number) {
 
 export const SHIFT_LABEL = { morning: "Morning", night: "Night", day: "Whole day" } as const;
 export const SHIFT_DUE = { morning: "14:00", night: "02:00" } as const;
+
+/** "2 h ago", "Yesterday 14:05", "3 Dec" */
+export function lastSeen(ms: number | null) {
+  if (!ms) return "Never";
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 60) return `${Math.max(1, mins)} min ago`;
+  if (mins < 24 * 60) return `${Math.round(mins / 60)} h ago`;
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: RIYADH }).format(ms);
+}

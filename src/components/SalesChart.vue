@@ -3,7 +3,7 @@
 // the axis. Cash carries the accent because cash is what this tool watches.
 import { computed, ref } from "vue";
 import { useElementSize } from "@vueuse/core";
-import { TOLERANCE } from "@shared/recon";
+import { settings } from "@/lib/api";
 import { money, signed } from "@/lib/format";
 
 export interface ChartItem { key: string; label: string; sub?: string; net: number; cash: number; card: number; other: number; cashDiff: number }
@@ -19,7 +19,7 @@ const max = computed(() => {
   const step = 10 ** Math.floor(Math.log10(m));
   return Math.ceil(m / step / 2) * step * 2 || 1;
 });
-const varMax = computed(() => Math.max(TOLERANCE * 3, ...props.items.map((d) => Math.abs(d.cashDiff))));
+const varMax = computed(() => Math.max(settings.value.tolerance * 3, 1, ...props.items.map((d) => Math.abs(d.cashDiff))));
 const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map((f) => f * max.value));
 const slot = computed(() => (width.value - PAD_L) / Math.max(1, props.items.length));
 const barW = computed(() => Math.max(4, Math.min(40, slot.value * 0.62)));
@@ -71,7 +71,7 @@ function onMove(e: PointerEvent) {
             :x="PAD_L + i * slot + slot / 2 - 1.5" width="3" rx="1.5"
             :y="d.cashDiff < 0 ? varMid : varMid - vy(d.cashDiff)"
             :height="Math.max(1.5, vy(d.cashDiff))"
-            :fill="Math.abs(d.cashDiff) <= TOLERANCE ? 'var(--muted)' : d.cashDiff < 0 ? 'var(--negative)' : 'var(--warning)'"
+            :fill="Math.abs(d.cashDiff) <= settings.tolerance ? 'var(--muted)' : d.cashDiff < 0 ? 'var(--negative)' : 'var(--warning)'"
           />
           <text v-if="showLabel(i)" :x="PAD_L + i * slot + slot / 2" :y="H - 4" text-anchor="middle" class="fill-muted font-mono text-[11px]">{{ d.label }}</text>
         </g>
@@ -88,7 +88,7 @@ function onMove(e: PointerEvent) {
           <div class="flex justify-between"><dt class="font-sans text-secondary">Card machines</dt><dd>{{ money(active.card) }}</dd></div>
           <div class="flex justify-between"><dt class="font-sans text-secondary">Apps and delivery</dt><dd>{{ money(active.other) }}</dd></div>
           <div class="flex justify-between border-t border-line pt-1"><dt class="font-sans text-secondary">Cash variance</dt>
-            <dd :class="Math.abs(active.cashDiff) <= TOLERANCE ? '' : active.cashDiff < 0 ? 'text-negative' : 'text-warning'">{{ signed(active.cashDiff) }}</dd></div>
+            <dd :class="Math.abs(active.cashDiff) <= settings.tolerance ? '' : active.cashDiff < 0 ? 'text-negative' : 'text-warning'">{{ signed(active.cashDiff) }}</dd></div>
         </dl>
       </div>
     </div>

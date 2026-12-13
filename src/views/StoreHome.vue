@@ -57,13 +57,16 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
   <div class="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 pb-12 sm:px-6">
     <header class="flex h-16 items-center justify-between">
       <Logo />
-      <button class="press flex h-9 items-center gap-2 rounded-lg px-3 text-sm text-secondary hover:bg-raised hover:text-foreground" @click="signOut">
-        <LogOut class="size-4" :stroke-width="1.5" /> Sign out
-      </button>
+      <span class="flex items-center gap-1">
+        <RouterLink to="/password" class="press flex h-9 items-center rounded-lg px-3 text-sm text-secondary hover:bg-raised hover:text-foreground">Password</RouterLink>
+        <button class="press flex h-9 items-center gap-2 rounded-lg px-3 text-sm text-secondary hover:bg-raised hover:text-foreground" @click="signOut">
+          <LogOut class="size-4" :stroke-width="1.5" /> Sign out
+        </button>
+      </span>
     </header>
 
     <section class="pt-6 sm:pt-10">
-      <p class="text-sm text-secondary">{{ me?.store?.name }} · {{ me?.store?.city }}</p>
+      <p class="text-sm text-secondary">{{ me?.store?.code }} · {{ me?.store?.name }}, {{ me?.store?.city }}</p>
       <h1 class="mt-1 text-[28px] leading-tight font-medium tracking-[-0.02em] sm:text-[32px]">
         {{ data ? dayLabel(data.businessDate, { weekday: "long", day: "numeric", month: "long" }) : "Today" }}
       </h1>
@@ -86,13 +89,13 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
               <component :is="slot.shift === 'morning' ? Sun : Moon" class="size-[18px] text-secondary" :stroke-width="1.5" />
               {{ SHIFT_LABEL[slot.shift] }} shift
             </span>
-            <span class="num text-xs text-muted">Due {{ SHIFT_DUE[slot.shift] }}</span>
+            <span class="num text-xs text-muted">{{ slot.shift === "night" ? "Full day · " : "" }}Due {{ SHIFT_DUE[slot.shift] }}</span>
           </span>
 
           <template v-if="slot.submission">
             <span class="mt-6 flex items-end justify-between gap-3">
               <span>
-                <span class="block text-[13px] text-secondary">Net sales</span>
+                <span class="block text-[13px] text-secondary">{{ slot.shift === "night" ? "Night share of sales" : "Net sales" }}</span>
                 <span class="num mt-1 block text-[22px] leading-none">{{ money(slot.submission.net) }}</span>
               </span>
               <VarianceChip :value="slot.submission.cashDiff" size="md" label />

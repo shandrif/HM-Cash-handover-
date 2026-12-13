@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { onKeyStroke } from "@vueuse/core";
 import { ChevronDown, X } from "lucide-vue-next";
 import type { StoreDetail, SubmissionDetail } from "@shared/api";
-import { TERMINAL_FIELDS, CHANNEL_LABEL, terminalTotal } from "@shared/recon";
+import { TERMINAL_FIELDS, CHANNEL_LABEL, computeTotals, terminalTotal } from "@shared/recon";
 import { api } from "@/lib/api";
 import { dayLabel, money, pct, rangeLabel, SHIFT_LABEL, timeOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -54,7 +54,8 @@ const totals = computed(() => {
           <header class="flex items-start justify-between gap-4 border-b border-line px-5 py-4 sm:px-6">
             <div>
               <p class="text-[13px] text-secondary">{{ rangeLabel(from, to) }}</p>
-              <h2 class="mt-0.5 text-xl font-medium">{{ detail?.store.name ?? "…" }}</h2>
+              <h2 class="mt-0.5 text-xl font-medium"><span v-if="detail" class="num mr-2 text-sm text-muted">{{ detail.store.code }}</span>{{ detail?.store.name ?? "…" }}</h2>
+              <p v-if="detail" class="mt-1 text-[13px] text-secondary">{{ detail.store.city }} · {{ detail.store.areaManager }} · {{ detail.store.rom }}</p>
             </div>
             <button class="press grid size-9 place-items-center rounded-lg text-secondary hover:bg-raised hover:text-foreground" aria-label="Close" @click="emit('close')">
               <X class="size-[18px]" :stroke-width="1.5" />
@@ -94,10 +95,11 @@ const totals = computed(() => {
                     <div v-if="expanded === s.id" class="grid gap-5 border-t border-line bg-background/60 px-4 py-5 sm:grid-cols-[1fr_1fr]">
                       <template v-if="subs[s.id]">
                         <Receipt :totals="subs[s.id]" :title="`${subs[s.id].storeName} · ${SHIFT_LABEL[s.shift]}`" :subtitle="dayLabel(s.businessDate, { weekday: 'long', day: 'numeric', month: 'long' })"
-                          :flags="subs[s.id].flags" :notes="subs[s.id].input.notes" :footer="`Handed over by ${subs[s.id].submittedBy} · ${timeOf(s.submittedAt)}`" />
+                          :flags="subs[s.id].flags" :notes="subs[s.id].input.notes" :footer="`Handed over by ${subs[s.id].submittedBy} · ${timeOf(s.submittedAt)}`"
+                          :day="subs[s.id].day" :morning="subs[s.id].morningInput ? computeTotals(subs[s.id].morningInput!) : null" />
                         <div class="num space-y-4 text-[13px]">
                           <div>
-                            <div class="mb-1.5 font-sans text-xs text-muted">Sales by channel</div>
+                            <div class="mb-1.5 font-sans text-xs text-muted">{{ s.shift === "night" ? "Full-day sales by channel" : "Sales by channel" }}</div>
                             <div v-for="(v, ch) in subs[s.id].input.sales" :key="ch" class="flex justify-between py-0.5">
                               <span class="font-sans text-secondary">{{ CHANNEL_LABEL[ch] }}</span>
                               <span>{{ money(v.gross - v.returns) }}<span v-if="v.returns" class="text-muted"> ({{ money(v.returns) }} ret.)</span></span>

@@ -1,0 +1,141 @@
+import { Hono } from "hono";
+import {
+  APP_PAYMENTS, CHANNELS, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc,
+  round, subtractTotals, type Channel, type Shift, type ShiftInput,
+} from "../shared/recon";
+import type { ShiftFormData, ShiftSlot, StoreToday } from "../shared/api";
+import { SUM_COLS, summarize, totalsOf, type SubRowDb } from "./data";
+import type { AppEnv } from "./env";
+
+export const SHIFTS: Shift[] = ["morning", "night"];
+export const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+const num = (v: unknown) => {
+  const x = typeof v === "string" ? Number(v) : v;
+  return typeof x === "number" && Number.isFinite(x) && x >= 0 && x < 10_000_000 ? round(x) : 0;
+};
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** Keep only known fields, coerce numbers; never trust the client's shape. */
+function cleanInput(raw: any): ShiftInput {
+  const pick = (src: any, keys: readonly (readonly [string, string])[]) =>
+    Object.fromEntries(keys.map(([k]) => [k, num(src?.[k])])) as any;
+  const terminals = Array.isArray(raw?.terminals) ? raw.terminals.slice(0, 8) : [];
+  return {
+    sales: Object.fromEntries(
+      CHANNELS.map((c) => [c, { gross: num(raw?.sales?.[c]?.gross), returns: num(raw?.sales?.[c]?.returns) }]),
+    ) as ShiftInput["sales"],
+    delivery: pick(raw?.delivery, DELIVERY),
+    app: pick(raw?.app, APP_PAYMENTS),
+    posCard: num(raw?.posCard),
+    terminals: terminals.map((t: any) => ({
+      tid: text(t?.tid, 20).replace(/[^\w-]/g, ""),
+      channel: (CHANNELS as readonly string[]).includes(t?.channel) ? (t.channel as Channel) : "dineIn",
+      ...pick(t, TERMINAL_FIELDS),
+    })),
+    cash: num(raw?.cash),
+    cashier: text(raw?.cashier, 60),
+    notes: text(raw?.notes, 500),
+  };
+}
+
+/** A shift can be submitted for today's or yesterday's business date. Once submitted,
+ *  it can be corrected until its deadline; after that it is locked. */
+function canEdit(date: string, shift: Shift, submitted: boolean, now: number) {
+  const today = businessDateNow(now);
+  if (date !== today && date !== addDays(today, -1)) return false;
+  return submitted ? now <= deadlineUtc(date, shift) : true;
+}
+
+export const storeRoutes = new Hono<AppEnv>();
+
+storeRoutes.use("*", async (c, next) => {
+  if (!c.get("me").store) return c.json({ error: "Not a store account" }, 403);
+  return next();
+});
+
+storeRoutes.get("/today", async (c) => {
+  const store = c.get("me").store!;
+  const now = Date.now();
+  const date = businessDateNow(now);
+  const { results } = await c.env.DB.prepare(
+    `SELECT ${SUM_COLS} FROM submissions s WHERE s.store_id = ? AND s.business_date >= ? ORDER BY s.business_date DESC, s.shift DESC`,
+  ).bind(store.id, addDays(date, -13)).all<SubRowDb>();
+  const subs = summarize(results, c.get("me").settings);
+  const slots: ShiftSlot[] = SHIFTS.map((shift) => {
+    const submission = subs.find((s) => s.businessDate === date && s.shift === shift) ?? null;
+    return { shift, deadline: deadlineUtc(date, shift), submission, editable: canEdit(date, shift, !!submission, now) };
+  });
+  return c.json<StoreToday>({ businessDate: date, now, slots, history: subs });
+});
+
+async function dayRows(db: D1Database, storeId: number, date: string) {
+  const { results } = await db.prepare(`SELECT ${SUM_COLS}, s.data FROM submissions s WHERE s.store_id = ? AND s.business_date = ?`)
+    .bind(storeId, date).all<SubRowDb & { data: string }>();
+  return { morning: results.find((r) => r.shift === "morning") ?? null, night: results.find((r) => r.shift === "night") ?? null, all: results };
+}
+
+storeRoutes.get("/submission", async (c) => {
+  const me = c.get("me");
+  const date = c.req.query("date");
+  const shift = c.req.query("shift") as Shift;
+  if (!isDate(date) || !SHIFTS.includes(shift)) return c.json({ error: "Bad request" }, 400);
+  const rows = await dayRows(c.env.DB, me.store!.id, date);
+  const row = rows[shift];
+  return c.json<ShiftFormData>({
+    input: row ? JSON.parse(row.data) : null,
+    summary: row ? summarize(rows.all, me.settings).find((s) => s.shift === shift)! : null,
+    morning: shift === "night" && rows.morning ? totalsOf(rows.morning) : null,
+    deadline: deadlineUtc(date, shift),
+    editable: canEdit(date, shift, !!row, Date.now()),
+  });
+});
+
+storeRoutes.put("/submission", async (c) => {
+  const me = c.get("me");
+  const store = me.store!;
+  const body: any = await c.req.json().catch(() => null);
+  const date = body?.date;
+  const shift = body?.shift as Shift;
+  if (!isDate(date) || !SHIFTS.includes(shift)) return c.json({ error: "Bad request" }, 400);
+  const input = cleanInput(body.input);
+  if (!input.cashier) return c.json({ error: "Add the name of the person handing over" }, 400);
+
+  const now = Date.now();
+  const rows = await dayRows(c.env.DB, store.id, date);
+  const existing = rows[shift];
+  if (!canEdit(date, shift, !!existing, now)) {
+    return c.json({ error: "This shift is locked. Ask the area manager to correct it" }, 409);
+  }
+
+  // the night form holds the full day; its own share is full day − morning
+  const t = computeTotals(input);
+  const morning = shift === "night" && rows.morning ? totalsOf(rows.morning) : null;
+  if (morning && t.net + 0.005 < morning.net) {
+    return c.json({ error: "Full-day sales are lower than the morning's. Enter the full-day figures from the Z report" }, 400);
+  }
+  const own = shift === "night" ? subtractTotals(t, morning) : t;
+  const s = me.settings;
+  if ((Math.abs(own.cashDiff) > s.tolerance || Math.abs(own.cardDiff) > s.tolerance) && !input.notes) {
+    return c.json({ error: "Explain the difference in the notes before submitting" }, 400);
+  }
+
+  const late = existing ? existing.late : now > deadlineUtc(date, shift) ? 1 : 0;
+  const machines = input.terminals.filter((x) => x.tid).map((x) => ({ tid: x.tid, channel: x.channel }));
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, net, delivery, app, pos_card, terminal, cash,
+         expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (store_id, business_date, shift) DO UPDATE SET
+         data = excluded.data, gross = excluded.gross, returns = excluded.returns, net = excluded.net,
+         delivery = excluded.delivery, app = excluded.app, pos_card = excluded.pos_card, terminal = excluded.terminal,
+         cash = excluded.cash, expected_cash = excluded.expected_cash, cash_diff = excluded.cash_diff,
+         card_diff = excluded.card_diff, cashier = excluded.cashier, submitted_by = excluded.submitted_by`,
+    ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.net, t.delivery, t.app, t.posCard, t.terminal,
+      t.cash, t.expectedCash, t.cashDiff, t.cardDiff, input.cashier, existing?.submitted_at ?? now, me.id, late),
+    // remember the store's card machines for next time
+    c.env.DB.prepare("UPDATE stores SET terminals = ? WHERE id = ?").bind(JSON.stringify(machines), store.id),
+  ]);
+  return c.json({ ok: true, totals: own });
+});

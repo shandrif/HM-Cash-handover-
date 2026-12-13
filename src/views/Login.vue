@@ -19,7 +19,7 @@ async function submit() {
   try {
     me.value = await api<Me>("/login", { method: "POST", json: { username: username.value, password: password.value } });
     const next = typeof route.query.next === "string" && route.query.next.startsWith("/") ? route.query.next : null;
-    router.replace(next ?? (me.value.role === "admin" ? "/admin" : "/"));
+    router.replace(me.value.mustChange ? "/password" : next ?? (me.value.role === "admin" ? "/admin" : "/"));
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : "Could not reach the server";
   } finally {
@@ -38,7 +38,7 @@ async function submit() {
           <p class="mt-2 text-secondary">Morning shift by 14:00, night shift by 02:00</p>
 
           <label class="mt-8 flex flex-col gap-1.5">
-            <span class="text-[13px] text-secondary">Store or username</span>
+            <span class="text-[13px] text-secondary">Store ID or username</span>
             <input v-model="username" autocomplete="username" autocapitalize="none" required
               class="h-11 rounded-[10px] border border-line-strong bg-card px-3 outline-none transition-[border-color,box-shadow] focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]" />
           </label>
@@ -66,7 +66,7 @@ async function submit() {
         <div class="torn rounded-t-[14px] bg-paper px-6 pt-6 shadow-[0_24px_48px_-16px_rgba(31,27,22,0.25)] ring-1 ring-black/[0.04]">
           <div class="flex items-start justify-between">
             <div>
-              <div class="font-semibold">Olaya · Night shift</div>
+              <div class="font-semibold">Night shift handover</div>
               <div class="text-[13px] text-secondary">Handover to Faisal, 01:42</div>
             </div>
             <span class="mt-1 h-1.5 w-10 rounded-full bg-tan" />

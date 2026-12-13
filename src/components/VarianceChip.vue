@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // Signature detail: a variance reads like a till slip line — mono figure, sign, SAR.
 import { computed } from "vue";
-import { TOLERANCE } from "@shared/recon";
+import { settings } from "@/lib/api";
 import { signed } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const props = defineProps<{ value: number; size?: "sm" | "md"; label?: boolean }>();
-const state = computed(() => Math.abs(props.value) <= TOLERANCE ? "ok" : props.value < 0 ? "short" : "over");
+const state = computed(() => Math.abs(props.value) <= settings.value.tolerance ? "ok" : props.value < 0 ? "short" : "over");
 const text = computed(() => ({ ok: "Balanced", short: "Short", over: "Over" })[state.value]);
 </script>
 

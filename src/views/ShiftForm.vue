@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowLeft, Check, Loader2, Lock } from "lucide-vue-next";
+import { ArrowLeft, Check, Loader2, Lock, Plus, Trash2 } from "lucide-vue-next";
 import {
-  APP_PAYMENTS, CHANNELS, CHANNEL_LABEL, DELIVERY, TERMINAL_FIELDS, TOLERANCE,
-  computeTotals, emptyInput, shiftFlags, terminalTotal, type Shift, type ShiftInput,
+  APP_PAYMENTS, CHANNELS, CHANNEL_LABEL, DELIVERY, TERMINAL_FIELDS,
+  computeTotals, emptyInput, shiftFlags, subtractTotals, terminalTotal, type Shift, type ShiftInput, type ShiftTotals,
 } from "@shared/recon";
-import type { SubmissionSummary } from "@shared/api";
-import { api, me } from "@/lib/api";
+import type { ShiftFormData, SubmissionSummary } from "@shared/api";
+import { api, me, settings } from "@/lib/api";
 import { countdown, dayLabel, money, SHIFT_DUE, SHIFT_LABEL, timeOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import MoneyInput from "@/components/MoneyInput.vue";
@@ -29,11 +29,13 @@ const busy = ref(false);
 const error = ref("");
 const done = ref(false);
 const sheetOpen = ref(false);
+const morning = ref<ShiftTotals | null>(null);
+const night = shift === "night";
 
 onMounted(async () => {
   try {
-    const r = await api<{ input: ShiftInput | null; summary: SubmissionSummary | null; deadline: number; editable: boolean }>(
-      `/store/submission?date=${date}&shift=${shift}`);
+    const r = await api<ShiftFormData>(`/store/submission?date=${date}&shift=${shift}`);
+    morning.value = r.morning;
     if (r.input) input.value = r.input;
     existing.value = r.summary;
     editable.value = r.editable;
@@ -42,19 +44,29 @@ onMounted(async () => {
   loaded.value = true;
 });
 
-const totals = computed(() => computeTotals(input.value));
-const flags = computed(() => shiftFlags(totals.value));
+// the night form is entered as the full day; the night shift answers for full day − morning
+const full = computed(() => computeTotals(input.value));
+const totals = computed(() => (night ? subtractTotals(full.value, morning.value) : full.value));
+const flags = computed(() => shiftFlags(totals.value, settings.value));
 const outOfBalance = computed(() =>
-  Math.abs(totals.value.cashDiff) > TOLERANCE || Math.abs(totals.value.cardDiff) > TOLERANCE);
+  Math.abs(totals.value.cashDiff) > settings.value.tolerance || Math.abs(totals.value.cardDiff) > settings.value.tolerance);
+const belowMorning = computed(() => night && !!morning.value && full.value.net > 0 && full.value.net + 0.005 < morning.value.net);
+const scope = night ? "Full day" : "Morning";
+
+function addMachine() {
+  const zeros = Object.fromEntries(TERMINAL_FIELDS.map(([k]) => [k, 0])) as Record<(typeof TERMINAL_FIELDS)[number][0], number>;
+  input.value.terminals.push({ tid: "", channel: "dineIn", ...zeros });
+}
 const needsNote = computed(() => outOfBalance.value && !input.value.notes.trim());
 const late = computed(() => !existing.value && deadline.value > 0 && Date.now() > deadline.value);
 
-const title = `${store.name} · ${SHIFT_LABEL[shift]} shift`;
+const title = `${store.code} ${store.name} · ${SHIFT_LABEL[shift]} shift`;
 const subtitle = dayLabel(date, { weekday: "long", day: "numeric", month: "long" });
 
 async function submit() {
   error.value = "";
   if (!input.value.cashier.trim()) { error.value = "Add the name of the person handing over"; focus("cashier"); return; }
+  if (belowMorning.value) { error.value = "Full-day sales are lower than the morning's. Enter the full-day Z report"; focus("gross-dineIn"); return; }
   if (needsNote.value) { error.value = "Explain the difference in the notes before submitting"; focus("notes"); return; }
   busy.value = true;
   try {
@@ -95,7 +107,7 @@ const headCls = "flex items-baseline gap-3";
           <p class="text-sm text-secondary">Head office can see it now</p>
         </div>
       </div>
-      <Receipt class="mt-6" :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" :notes="input.notes"
+      <Receipt class="mt-6" :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" :notes="input.notes" :day="night ? full : null" :morning="morning"
         :footer="`Handed over by ${input.cashier} · ${timeOf(Date.now())}`" />
       <button class="press mt-6 h-11 w-full rounded-[10px] bg-foreground font-medium text-background" @click="router.push('/')">Back to today</button>
     </section>
@@ -104,6 +116,10 @@ const headCls = "flex items-baseline gap-3";
       <section class="pt-4 sm:pt-6">
         <p class="text-sm text-secondary">{{ subtitle }}</p>
         <h1 class="mt-1 text-[28px] leading-tight font-medium tracking-[-0.02em]">{{ SHIFT_LABEL[shift] }} shift handover</h1>
+        <p v-if="night" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
+          Enter the <span class="font-medium text-foreground">full day</span>: the Z report, the machines' end-of-day settlement and all the cash in the drawer.
+          The morning's {{ morning ? "handover is subtracted" : "handover will be subtracted" }} to get the night shift's share
+        </p>
         <p v-if="!editable && loaded" class="mt-3 flex items-center gap-2 text-sm text-secondary">
           <Lock class="size-4" :stroke-width="1.5" /> Locked after the deadline. Ask the area manager to correct it
         </p>
@@ -117,7 +133,7 @@ const headCls = "flex items-baseline gap-3";
         <fieldset :disabled="!editable || !loaded" class="min-w-0 space-y-4">
           <!-- 1 · sales -->
           <section :class="sectionCls">
-            <div :class="headCls"><span class="num text-xs text-muted">01</span><h2 class="font-medium">Sales from the POS report</h2></div>
+            <div :class="headCls"><span class="num text-xs text-muted">01</span><h2 class="font-medium">{{ scope }} sales from the POS {{ night ? "Z report" : "report" }}</h2></div>
             <div class="mt-4 space-y-3">
               <div v-for="ch in CHANNELS" :key="ch"
                 class="grid grid-cols-2 gap-3 sm:grid-cols-[120px_1fr_1fr] sm:items-end">
@@ -127,13 +143,17 @@ const headCls = "flex items-baseline gap-3";
               </div>
             </div>
             <div class="mt-4 flex justify-between border-t border-line pt-3 text-sm">
-              <span class="text-secondary">Net sales</span><span class="num">{{ money(totals.net) }}</span>
+              <span class="text-secondary">{{ scope }} net sales</span><span class="num">{{ money(full.net) }}</span>
+            </div>
+            <div v-if="night && morning" class="mt-1.5 flex justify-between text-[13px]">
+              <span class="text-secondary">Night share after the morning's {{ money(morning.net) }}</span>
+              <span :class="cn('num', belowMorning ? 'text-negative' : '')">{{ money(totals.net) }}</span>
             </div>
           </section>
 
           <!-- 2 · delivery apps -->
           <section :class="sectionCls">
-            <div :class="headCls"><span class="num text-xs text-muted">02</span><h2 class="font-medium">Delivery apps</h2></div>
+            <div :class="headCls"><span class="num text-xs text-muted">02</span><h2 class="font-medium">{{ scope }} delivery apps</h2></div>
             <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <MoneyInput v-for="[k, label] in DELIVERY" :key="k" :id="`del-${k}`" v-model="input.delivery[k]" :label="label" />
             </div>
@@ -141,7 +161,7 @@ const headCls = "flex items-baseline gap-3";
 
           <!-- 3 · app payments -->
           <section :class="sectionCls">
-            <div :class="headCls"><span class="num text-xs text-muted">03</span><h2 class="font-medium">App payments</h2></div>
+            <div :class="headCls"><span class="num text-xs text-muted">03</span><h2 class="font-medium">{{ scope }} app payments</h2></div>
             <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <MoneyInput v-for="[k, label] in APP_PAYMENTS" :key="k" :id="`app-${k}`" v-model="input.app[k]" :label="label" />
             </div>
@@ -150,12 +170,25 @@ const headCls = "flex items-baseline gap-3";
           <!-- 4 · card machines -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">04</span><h2 class="font-medium">Card machines</h2></div>
-            <p class="mt-1 text-[13px] text-secondary">Enter each machine's settlement slip, then the card total from the POS</p>
+            <p class="mt-1 text-[13px] text-secondary">Enter each machine's {{ night ? "end-of-day " : "" }}settlement slip, then the {{ night ? "full-day " : "" }}card total from the POS</p>
             <div class="mt-4 space-y-3">
               <div v-for="(t, i) in input.terminals" :key="i" class="rounded-xl bg-background/60 p-3 ring-1 ring-line sm:p-4">
-                <div class="flex items-center justify-between gap-3">
-                  <span class="text-sm font-medium">{{ CHANNEL_LABEL[t.channel] }}</span>
-                  <span class="num text-xs text-muted">TID {{ t.tid }}</span>
+                <div class="flex flex-wrap items-end gap-3">
+                  <label class="flex flex-col gap-1.5">
+                    <span class="text-[13px] text-secondary">Counter</span>
+                    <select v-model="t.channel" class="h-11 rounded-[10px] border border-line-strong bg-card px-3 text-[15px] outline-none focus:border-accent">
+                      <option v-for="ch in CHANNELS" :key="ch" :value="ch">{{ CHANNEL_LABEL[ch] }}</option>
+                    </select>
+                  </label>
+                  <label class="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span class="text-[13px] text-secondary">Machine TID</span>
+                    <input :id="`tid-${i}`" v-model="t.tid" inputmode="numeric" maxlength="20" placeholder="From the slip"
+                      class="num h-11 w-full rounded-[10px] border border-line-strong bg-card px-3 outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-muted/60 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]" />
+                  </label>
+                  <button v-if="input.terminals.length > 1" type="button" class="press grid size-11 place-items-center rounded-[10px] text-muted hover:bg-raised hover:text-negative"
+                    :aria-label="`Remove machine ${i + 1}`" @click="input.terminals.splice(i, 1)">
+                    <Trash2 class="size-4" :stroke-width="1.5" />
+                  </button>
                 </div>
                 <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <MoneyInput v-for="[k, label] in TERMINAL_FIELDS" :key="k" :id="`t${i}-${k}`" v-model="t[k]" :label="label" />
@@ -165,11 +198,14 @@ const headCls = "flex items-baseline gap-3";
                 </div>
               </div>
             </div>
+            <button v-if="input.terminals.length < 8" type="button" class="press mt-3 flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-secondary hover:bg-raised hover:text-foreground" @click="addMachine">
+              <Plus class="size-4" :stroke-width="1.5" /> Add a machine
+            </button>
             <div class="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 sm:items-end">
-              <MoneyInput id="posCard" v-model="input.posCard" label="POS card total (Mada / Visa / Master)" />
+              <MoneyInput id="posCard" v-model="input.posCard" :label="`${night ? 'Full-day ' : ''}POS card total (Mada / Visa / Master)`" />
               <div class="flex items-center justify-between gap-3 sm:h-11 sm:justify-end">
                 <span class="text-[13px] text-secondary">Machines vs POS</span>
-                <span :class="cn('num text-sm', Math.abs(totals.cardDiff) <= TOLERANCE ? 'text-accent' : 'text-negative')">
+                <span :class="cn('num text-sm', Math.abs(totals.cardDiff) <= settings.tolerance ? 'text-accent' : 'text-negative')">
                   {{ totals.cardDiff > 0 ? "+" : totals.cardDiff < 0 ? "−" : "" }}{{ money(Math.abs(totals.cardDiff)) }}
                 </span>
               </div>
@@ -180,10 +216,10 @@ const headCls = "flex items-baseline gap-3";
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">05</span><h2 class="font-medium">Cash count and handover</h2></div>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
-              <MoneyInput id="cash" v-model="input.cash" label="Counted cash in the drawer" large />
+              <MoneyInput id="cash" v-model="input.cash" :label="night ? 'All cash for the day, counted' : 'Counted cash in the drawer'" large />
               <div class="flex flex-col justify-end rounded-xl bg-background/60 px-4 py-3 ring-1 ring-line">
-                <span class="text-[13px] text-secondary">Expected cash</span>
-                <span class="num mt-0.5 text-xl">{{ money(totals.expectedCash) }}</span>
+                <span class="text-[13px] text-secondary">{{ scope }} expected cash</span>
+                <span class="num mt-0.5 text-xl">{{ money(full.expectedCash) }}</span>
               </div>
             </div>
             <label class="mt-4 flex flex-col gap-1.5">
@@ -207,7 +243,7 @@ const headCls = "flex items-baseline gap-3";
 
         <!-- receipt: sticky on desktop -->
         <aside class="hidden lg:sticky lg:top-6 lg:block">
-          <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" />
+          <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" :day="night ? full : null" :morning="morning" />
           <p v-if="error" class="mt-4 rounded-xl bg-negative-soft px-4 py-3 text-sm text-negative" role="alert">{{ error }}</p>
           <button v-if="editable" :disabled="busy || !loaded"
             class="press mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover disabled:opacity-60"
@@ -240,7 +276,7 @@ const headCls = "flex items-baseline gap-3";
             <div class="sheet-backdrop absolute inset-0 bg-foreground/30" @click="sheetOpen = false" />
             <div class="sheet-panel relative max-h-[85dvh] w-full overflow-y-auto rounded-t-[20px] bg-background px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
               <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong" />
-              <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" />
+              <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" :day="night ? full : null" :morning="morning" />
               <button class="press mt-4 h-11 w-full rounded-[10px] bg-raised font-medium" @click="sheetOpen = false">Keep editing</button>
             </div>
           </div>

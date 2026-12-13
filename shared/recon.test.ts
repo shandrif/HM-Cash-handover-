@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeTotals, emptyInput, deadlineUtc, businessDateNow, shiftFlags } from "./recon.ts";
+import { computeTotals, emptyInput, deadlineUtc, businessDateNow, shiftFlags, subtractTotals, cleanSettings, DEFAULT_SETTINGS } from "./recon.ts";
 
 function day(gross: [number, number, number], applePay: number, wallet: number, cash: number,
              dine: Partial<Record<string, number>>, drive: Partial<Record<string, number>>) {
@@ -32,7 +32,7 @@ test("cash and card off together is flagged high", () => {
   const i = emptyInput([{ tid: "1", channel: "dineIn" }]);
   i.sales.dineIn.gross = 1000; i.posCard = 700; i.terminals[0].mada = 600; i.cash = 300;
   // expected cash = 1000 − 600 = 400, counted 300 → −100; machines − POS = −100
-  const f = shiftFlags(computeTotals(i));
+  const f = shiftFlags(computeTotals(i), DEFAULT_SETTINGS);
   assert.equal(f.length, 1);
   assert.equal(f[0].kind, "linked");
 });
@@ -43,3 +43,24 @@ test("deadlines in Riyadh time", () => {
   assert.equal(businessDateNow(Date.parse("2026-12-13T22:30:00Z")), "2026-12-13"); // 01:30 Riyadh
   assert.equal(businessDateNow(Date.parse("2026-12-14T04:00:00Z")), "2026-12-14"); // 07:00 Riyadh
 });
+
+test("night = full day − morning", () => {
+  const morning = day([1800, 5000, 120], 100, 10, 1000, { mada: 1500 }, { mada: 3500 });
+  const full = day([4568, 12420, 331], 297, 34, 2540, { mada: 3100, visa: 671 }, { gcc: 45, master: 172, mada: 9064, visa: 1396.5 });
+  const night = subtractTotals(full, morning);
+  assert.equal(night.net, round2(full.net - morning.net));
+  assert.equal(night.cashDiff, round2(full.cashDiff - morning.cashDiff));
+  assert.equal(night.expectedCash, round2(full.expectedCash - morning.expectedCash));
+  assert.deepEqual(subtractTotals(full, null), full);
+});
+
+test("thresholds come from settings", () => {
+  const i = emptyInput([{ tid: "1", channel: "dineIn" }]);
+  i.sales.dineIn.gross = 1000; i.terminals[0].mada = 900; i.posCard = 900; i.cash = 80; // short 20
+  assert.equal(shiftFlags(computeTotals(i), DEFAULT_SETTINGS)[0].kind, "cash_short");
+  assert.equal(shiftFlags(computeTotals(i), { ...DEFAULT_SETTINGS, tolerance: 25 }).length, 0);
+  assert.equal(cleanSettings({ tolerance: -5, high: "x" }).tolerance, 0);
+  assert.equal(cleanSettings({ tolerance: 80, high: 20 }).high, 80);
+});
+
+const round2 = (v: number) => Math.round(v * 100) / 100;

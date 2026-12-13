@@ -7,11 +7,10 @@
     "build": "vite build",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "preview": "npm run build && wrangler dev",
-    "seed": "node --experimental-strip-types scripts/seed.ts > .seed.sql",
     "db:migrate:local": "wrangler d1 migrations apply hm-cash-handover --local",
-    "db:seed:local": "wrangler d1 execute hm-cash-handover --local --file .seed.sql",
     "deploy": "npm run build && wrangler deploy",
-    "test": "node --test --experimental-strip-types shared/*.test.ts"
+    "test": "node --test --experimental-strip-types shared/*.test.ts",
+    "admin:create": "node --experimental-strip-types scripts/create-admin.ts"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.1",

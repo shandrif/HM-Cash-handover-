@@ -1,21 +1,30 @@
-import type { Channel, Flag, Shift, ShiftInput, ShiftTotals } from "./recon";
+import type { Channel, Flag, Settings, Shift, ShiftInput, ShiftTotals } from "./recon";
 
 export interface Me {
   id: number;
   name: string;
   username: string;
   role: "store" | "admin";
+  mustChange: boolean;
   store: StoreInfo | null;
+  settings: Settings;
 }
 
-export interface StoreInfo {
+export interface StoreOps {
+  region: string;
+  city: string;
+  areaManager: string;
+  rom: string; // regional ops manager
+}
+
+export interface StoreInfo extends StoreOps {
   id: number;
   code: string;
   name: string;
-  city: string;
   terminals: { tid: string; channel: Channel }[];
 }
 
+/** For the night shift, the totals are the night's own share (full day − morning); `day` holds the full day. */
 export interface SubmissionSummary extends ShiftTotals {
   id: number;
   storeId: number;
@@ -25,10 +34,12 @@ export interface SubmissionSummary extends ShiftTotals {
   submittedBy: string;
   late: boolean;
   flags: Flag[];
+  day: ShiftTotals | null;
 }
 
 export interface SubmissionDetail extends SubmissionSummary {
   input: ShiftInput;
+  morningInput: ShiftInput | null;
   storeName: string;
 }
 
@@ -46,21 +57,28 @@ export interface StoreToday {
   history: SubmissionSummary[];
 }
 
+export interface ShiftFormData {
+  input: ShiftInput | null;
+  summary: SubmissionSummary | null;
+  morning: ShiftTotals | null; // for the night form: what the morning already handed over
+  deadline: number;
+  editable: boolean;
+}
+
 export interface DayPoint {
   date: string;
   net: number;
   cash: number;
-  card: number; // card terminal recon
+  card: number; // card machine settlements
   other: number; // delivery apps + app payments
   cashDiff: number;
   cardDiff: number;
 }
 
-export interface StoreRow {
+export interface StoreRow extends StoreOps {
   id: number;
   code: string;
   name: string;
-  city: string;
   net: number;
   cash: number;
   card: number;
@@ -77,6 +95,7 @@ export interface StoreRow {
 export interface FlagRow {
   storeId: number;
   storeName: string;
+  storeCode: string;
   date: string;
   shift: Shift | "day"; // "day" for checks over the whole business day
   submissionId: number | null;
@@ -87,11 +106,13 @@ export interface Overview {
   from: string;
   to: string;
   businessDate: string;
+  demo: boolean; // generated history loaded by scripts/demo-history.ts, not real handovers
   totals: Omit<DayPoint, "date"> & { shifts: number };
   previous: { net: number; cashDiff: number }; // same-length period before `from`, only shifts that are also due now
   days: DayPoint[];
   stores: StoreRow[];
   flags: FlagRow[];
+  structure: (StoreOps & { code: string })[]; // every active store, for the filter menus
 }
 
 export interface StoreDetail {
@@ -99,4 +120,30 @@ export interface StoreDetail {
   from: string;
   to: string;
   submissions: SubmissionSummary[];
+}
+
+export interface UserRow {
+  id: number;
+  username: string;
+  name: string;
+  role: "store" | "admin";
+  active: boolean;
+  mustChange: boolean;
+  lastLoginAt: number | null;
+  storeCode: string | null;
+  storeName: string | null;
+  city: string | null;
+}
+
+/** One-time passwords are only ever returned once, right after they are generated. */
+export interface IssuedLogin {
+  username: string;
+  name: string;
+  password: string;
+}
+
+export interface ImportResult {
+  created: number;
+  updated: number;
+  logins: IssuedLogin[];
 }

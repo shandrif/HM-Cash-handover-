@@ -1,4 +1,5 @@
-import { ref } from "vue";
+import { computed, ref } from "vue";
+import { DEFAULT_SETTINGS } from "@shared/recon";
 import type { Me } from "@shared/api";
 
 export class ApiError extends Error {
@@ -28,3 +29,6 @@ export async function loadMe() {
   meLoaded.value = true;
   return me.value;
 }
+
+/** Head office's thresholds, as sent with the session */
+export const settings = computed(() => me.value?.settings ?? DEFAULT_SETTINGS);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ShiftTotals, Flag } from "@shared/recon";
-import { TOLERANCE } from "@shared/recon";
+import { settings } from "@/lib/api";
 import { money, signed } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import NumberTicker from "./inspira/NumberTicker.vue";
@@ -14,11 +14,14 @@ const props = defineProps<{
   notes?: string;
   footer?: string;
   class?: string;
+  /** night shift: the full-day figures it was entered as, and the morning they're compared with */
+  day?: ShiftTotals | null;
+  morning?: ShiftTotals | null;
 }>();
 
 const cashState = computed(() =>
-  Math.abs(props.totals.cashDiff) <= TOLERANCE ? "ok" : props.totals.cashDiff < 0 ? "short" : "over");
-const cardOk = computed(() => Math.abs(props.totals.cardDiff) <= TOLERANCE);
+  Math.abs(props.totals.cashDiff) <= settings.value.tolerance ? "ok" : props.totals.cashDiff < 0 ? "short" : "over");
+const cardOk = computed(() => Math.abs(props.totals.cardDiff) <= settings.value.tolerance);
 const tone = { ok: "text-accent", short: "text-negative", over: "text-warning" } as const;
 const stateText = computed(() => ({
   ok: "Balanced",
@@ -38,8 +41,14 @@ const stateText = computed(() => ({
         <span class="mt-1 h-1.5 w-10 rounded-full bg-tan" aria-hidden="true" />
       </div>
 
+      <dl v-if="day" class="num mt-5 space-y-2 rounded-lg bg-background/70 px-3 py-2.5 text-[13px] ring-1 ring-line">
+        <div class="flex justify-between"><dt class="text-secondary">Full-day net sales</dt><dd>{{ money(day.net) }}</dd></div>
+        <div class="flex justify-between text-secondary"><dt>− Morning shift</dt><dd>{{ money(morning?.net ?? 0) }}</dd></div>
+        <div v-if="!morning" class="font-sans text-xs text-warning">No morning handover yet, so this is the full day</div>
+      </dl>
+
       <dl class="num mt-5 space-y-2 text-[13px]">
-        <div class="flex justify-between"><dt class="text-secondary">Net sales</dt><dd>{{ money(totals.net) }}</dd></div>
+        <div class="flex justify-between"><dt class="text-secondary">{{ day ? "Night net sales" : "Net sales" }}</dt><dd>{{ money(totals.net) }}</dd></div>
         <div class="flex justify-between text-secondary"><dt>− Delivery apps</dt><dd>{{ money(totals.delivery) }}</dd></div>
         <div class="flex justify-between text-secondary"><dt>− App payments</dt><dd>{{ money(totals.app) }}</dd></div>
         <div class="flex justify-between text-secondary"><dt>− Card machines</dt><dd>{{ money(totals.terminal) }}</dd></div>
@@ -55,7 +64,7 @@ const stateText = computed(() => ({
             <span class="num text-xs">SAR</span>
           </span>
         </div>
-        <div class="mt-1 text-right text-xs text-muted">Within ±{{ TOLERANCE }} SAR counts as balanced</div>
+        <div class="mt-1 text-right text-xs text-muted">Within ±{{ settings.tolerance }} SAR counts as balanced</div>
       </div>
 
       <dl class="num mt-4 space-y-2 border-t border-dashed border-line-strong pt-4 text-[13px]">

@@ -4,3 +4,8 @@ dist
 .dev.vars
 .seed.sql
 credentials.local.txt
+.admin.sql
+.demo.sql
+.codes.json
+logins-*.csv
+*.local.*
