@@ -1,0 +1,258 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ArrowLeft, Check, Loader2, Lock } from "lucide-vue-next";
+import {
+  APP_PAYMENTS, CHANNELS, CHANNEL_LABEL, DELIVERY, TERMINAL_FIELDS, TOLERANCE,
+  computeTotals, emptyInput, shiftFlags, terminalTotal, type Shift, type ShiftInput,
+} from "@shared/recon";
+import type { SubmissionSummary } from "@shared/api";
+import { api, me } from "@/lib/api";
+import { countdown, dayLabel, money, SHIFT_DUE, SHIFT_LABEL, timeOf } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import MoneyInput from "@/components/MoneyInput.vue";
+import Receipt from "@/components/Receipt.vue";
+import VarianceChip from "@/components/VarianceChip.vue";
+
+const route = useRoute();
+const router = useRouter();
+const date = route.params.date as string;
+const shift = route.params.shift as Shift;
+const store = me.value!.store!;
+
+const input = ref<ShiftInput>(emptyInput(store.terminals));
+const existing = ref<SubmissionSummary | null>(null);
+const editable = ref(true);
+const deadline = ref(0);
+const loaded = ref(false);
+const busy = ref(false);
+const error = ref("");
+const done = ref(false);
+const sheetOpen = ref(false);
+
+onMounted(async () => {
+  try {
+    const r = await api<{ input: ShiftInput | null; summary: SubmissionSummary | null; deadline: number; editable: boolean }>(
+      `/store/submission?date=${date}&shift=${shift}`);
+    if (r.input) input.value = r.input;
+    existing.value = r.summary;
+    editable.value = r.editable;
+    deadline.value = r.deadline;
+  } catch (e: any) { error.value = e.message; }
+  loaded.value = true;
+});
+
+const totals = computed(() => computeTotals(input.value));
+const flags = computed(() => shiftFlags(totals.value));
+const outOfBalance = computed(() =>
+  Math.abs(totals.value.cashDiff) > TOLERANCE || Math.abs(totals.value.cardDiff) > TOLERANCE);
+const needsNote = computed(() => outOfBalance.value && !input.value.notes.trim());
+const late = computed(() => !existing.value && deadline.value > 0 && Date.now() > deadline.value);
+
+const title = `${store.name} · ${SHIFT_LABEL[shift]} shift`;
+const subtitle = dayLabel(date, { weekday: "long", day: "numeric", month: "long" });
+
+async function submit() {
+  error.value = "";
+  if (!input.value.cashier.trim()) { error.value = "Add the name of the person handing over"; focus("cashier"); return; }
+  if (needsNote.value) { error.value = "Explain the difference in the notes before submitting"; focus("notes"); return; }
+  busy.value = true;
+  try {
+    await api("/store/submission", { method: "PUT", json: { date, shift, input: input.value } });
+    done.value = true;
+    sheetOpen.value = false;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } catch (e: any) { error.value = e.message; }
+  finally { busy.value = false; }
+}
+
+function focus(id: string) {
+  sheetOpen.value = false;
+  const el = document.getElementById(id);
+  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  setTimeout(() => el?.focus({ preventScroll: true }), 300);
+}
+
+const sectionCls = "rounded-2xl border border-line bg-card p-4 sm:p-6";
+const headCls = "flex items-baseline gap-3";
+</script>
+
+<template>
+  <div class="mx-auto w-full max-w-6xl px-4 pb-40 sm:px-6 lg:pb-16">
+    <header class="flex h-16 items-center justify-between">
+      <button class="press -ml-2 flex h-9 items-center gap-2 rounded-lg px-2 text-sm text-secondary hover:bg-raised hover:text-foreground" @click="router.push('/')">
+        <ArrowLeft class="size-4" :stroke-width="1.5" /> Today
+      </button>
+      <span class="num text-xs text-muted">Due {{ SHIFT_DUE[shift] }}</span>
+    </header>
+
+    <!-- submitted -->
+    <section v-if="done" class="mx-auto max-w-md animate-in pt-6 fade-in slide-in-from-bottom-2 duration-500">
+      <div class="flex items-center gap-3">
+        <span class="grid size-9 place-items-center rounded-full bg-accent text-white"><Check class="size-5" :stroke-width="2" /></span>
+        <div>
+          <h1 class="text-xl font-medium">Handover submitted</h1>
+          <p class="text-sm text-secondary">Head office can see it now</p>
+        </div>
+      </div>
+      <Receipt class="mt-6" :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" :notes="input.notes"
+        :footer="`Handed over by ${input.cashier} · ${timeOf(Date.now())}`" />
+      <button class="press mt-6 h-11 w-full rounded-[10px] bg-foreground font-medium text-background" @click="router.push('/')">Back to today</button>
+    </section>
+
+    <template v-else>
+      <section class="pt-4 sm:pt-6">
+        <p class="text-sm text-secondary">{{ subtitle }}</p>
+        <h1 class="mt-1 text-[28px] leading-tight font-medium tracking-[-0.02em]">{{ SHIFT_LABEL[shift] }} shift handover</h1>
+        <p v-if="!editable && loaded" class="mt-3 flex items-center gap-2 text-sm text-secondary">
+          <Lock class="size-4" :stroke-width="1.5" /> Locked after the deadline. Ask the area manager to correct it
+        </p>
+        <p v-else-if="late" class="mt-3 text-sm text-warning">The deadline has passed. This shift will be marked late</p>
+        <p v-else-if="existing" class="mt-3 text-sm text-secondary">
+          Submitted at {{ timeOf(existing.submittedAt) }}. You can correct it for {{ countdown(deadline - Date.now()) }}
+        </p>
+      </section>
+
+      <div class="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <fieldset :disabled="!editable || !loaded" class="min-w-0 space-y-4">
+          <!-- 1 · sales -->
+          <section :class="sectionCls">
+            <div :class="headCls"><span class="num text-xs text-muted">01</span><h2 class="font-medium">Sales from the POS report</h2></div>
+            <div class="mt-4 space-y-3">
+              <div v-for="ch in CHANNELS" :key="ch"
+                class="grid grid-cols-2 gap-3 sm:grid-cols-[120px_1fr_1fr] sm:items-end">
+                <span class="col-span-2 text-sm font-medium sm:col-span-1 sm:pb-3">{{ CHANNEL_LABEL[ch] }}</span>
+                <MoneyInput :id="`gross-${ch}`" v-model="input.sales[ch].gross" label="Gross sales" />
+                <MoneyInput :id="`ret-${ch}`" v-model="input.sales[ch].returns" label="Returns" />
+              </div>
+            </div>
+            <div class="mt-4 flex justify-between border-t border-line pt-3 text-sm">
+              <span class="text-secondary">Net sales</span><span class="num">{{ money(totals.net) }}</span>
+            </div>
+          </section>
+
+          <!-- 2 · delivery apps -->
+          <section :class="sectionCls">
+            <div :class="headCls"><span class="num text-xs text-muted">02</span><h2 class="font-medium">Delivery apps</h2></div>
+            <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <MoneyInput v-for="[k, label] in DELIVERY" :key="k" :id="`del-${k}`" v-model="input.delivery[k]" :label="label" />
+            </div>
+          </section>
+
+          <!-- 3 · app payments -->
+          <section :class="sectionCls">
+            <div :class="headCls"><span class="num text-xs text-muted">03</span><h2 class="font-medium">App payments</h2></div>
+            <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <MoneyInput v-for="[k, label] in APP_PAYMENTS" :key="k" :id="`app-${k}`" v-model="input.app[k]" :label="label" />
+            </div>
+          </section>
+
+          <!-- 4 · card machines -->
+          <section :class="sectionCls">
+            <div :class="headCls"><span class="num text-xs text-muted">04</span><h2 class="font-medium">Card machines</h2></div>
+            <p class="mt-1 text-[13px] text-secondary">Enter each machine's settlement slip, then the card total from the POS</p>
+            <div class="mt-4 space-y-3">
+              <div v-for="(t, i) in input.terminals" :key="i" class="rounded-xl bg-background/60 p-3 ring-1 ring-line sm:p-4">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="text-sm font-medium">{{ CHANNEL_LABEL[t.channel] }}</span>
+                  <span class="num text-xs text-muted">TID {{ t.tid }}</span>
+                </div>
+                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                  <MoneyInput v-for="[k, label] in TERMINAL_FIELDS" :key="k" :id="`t${i}-${k}`" v-model="t[k]" :label="label" />
+                </div>
+                <div class="mt-3 flex justify-between text-[13px]">
+                  <span class="text-secondary">Machine total</span><span class="num">{{ money(terminalTotal(t)) }}</span>
+                </div>
+              </div>
+            </div>
+            <div class="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 sm:items-end">
+              <MoneyInput id="posCard" v-model="input.posCard" label="POS card total (Mada / Visa / Master)" />
+              <div class="flex items-center justify-between gap-3 sm:h-11 sm:justify-end">
+                <span class="text-[13px] text-secondary">Machines vs POS</span>
+                <span :class="cn('num text-sm', Math.abs(totals.cardDiff) <= TOLERANCE ? 'text-accent' : 'text-negative')">
+                  {{ totals.cardDiff > 0 ? "+" : totals.cardDiff < 0 ? "−" : "" }}{{ money(Math.abs(totals.cardDiff)) }}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5 · cash -->
+          <section :class="sectionCls">
+            <div :class="headCls"><span class="num text-xs text-muted">05</span><h2 class="font-medium">Cash count and handover</h2></div>
+            <div class="mt-4 grid gap-4 sm:grid-cols-2">
+              <MoneyInput id="cash" v-model="input.cash" label="Counted cash in the drawer" large />
+              <div class="flex flex-col justify-end rounded-xl bg-background/60 px-4 py-3 ring-1 ring-line">
+                <span class="text-[13px] text-secondary">Expected cash</span>
+                <span class="num mt-0.5 text-xl">{{ money(totals.expectedCash) }}</span>
+              </div>
+            </div>
+            <label class="mt-4 flex flex-col gap-1.5">
+              <span class="text-[13px] text-secondary">Handed over by</span>
+              <input id="cashier" v-model="input.cashier" autocomplete="name" placeholder="Full name"
+                class="h-11 rounded-[10px] border border-line-strong bg-card px-3 outline-none transition-[border-color,box-shadow] placeholder:text-muted/60 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)] disabled:bg-raised" />
+            </label>
+            <label class="mt-4 flex flex-col gap-1.5">
+              <span class="flex items-center justify-between text-[13px] text-secondary">
+                Notes
+                <span v-if="outOfBalance" :class="needsNote ? 'text-negative' : 'text-muted'">Required when out of balance</span>
+              </span>
+              <textarea id="notes" v-model="input.notes" rows="3" maxlength="500"
+                placeholder="What happened, for example a refund paid in cash"
+                class="rounded-[10px] border border-line-strong bg-card px-3 py-2.5 outline-none transition-[border-color,box-shadow] placeholder:text-muted/60 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)] disabled:bg-raised" />
+            </label>
+          </section>
+
+          <p v-if="error" class="rounded-xl bg-negative-soft px-4 py-3 text-sm text-negative lg:hidden" role="alert">{{ error }}</p>
+        </fieldset>
+
+        <!-- receipt: sticky on desktop -->
+        <aside class="hidden lg:sticky lg:top-6 lg:block">
+          <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" />
+          <p v-if="error" class="mt-4 rounded-xl bg-negative-soft px-4 py-3 text-sm text-negative" role="alert">{{ error }}</p>
+          <button v-if="editable" :disabled="busy || !loaded"
+            class="press mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover disabled:opacity-60"
+            @click="submit">
+            <Loader2 v-if="busy" class="size-4 animate-spin" :stroke-width="1.5" />
+            {{ existing ? "Save correction" : "Submit handover" }}
+          </button>
+        </aside>
+      </div>
+
+      <!-- mobile: sticky summary bar + receipt sheet -->
+      <div class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-card/95 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
+        <div class="mx-auto flex max-w-xl items-center gap-3">
+          <button class="press flex min-w-0 flex-1 flex-col items-start rounded-lg py-1 text-left" @click="sheetOpen = true">
+            <span class="text-xs text-secondary">Cash variance · tap for slip</span>
+            <VarianceChip :value="totals.cashDiff" size="md" label class="mt-1" />
+          </button>
+          <button v-if="editable" :disabled="busy || !loaded"
+            class="press flex h-12 items-center gap-2 rounded-[10px] bg-accent px-5 font-medium text-white disabled:opacity-60"
+            @click="submit">
+            <Loader2 v-if="busy" class="size-4 animate-spin" :stroke-width="1.5" />
+            {{ existing ? "Save" : "Submit" }}
+          </button>
+        </div>
+      </div>
+
+      <Teleport to="body">
+        <Transition name="sheet">
+          <div v-if="sheetOpen" class="fixed inset-0 z-30 flex items-end lg:hidden" @click.self="sheetOpen = false">
+            <div class="sheet-backdrop absolute inset-0 bg-foreground/30" @click="sheetOpen = false" />
+            <div class="sheet-panel relative max-h-[85dvh] w-full overflow-y-auto rounded-t-[20px] bg-background px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
+              <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong" />
+              <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" />
+              <button class="press mt-4 h-11 w-full rounded-[10px] bg-raised font-medium" @click="sheetOpen = false">Keep editing</button>
+            </div>
+          </div>
+        </Transition>
+      </Teleport>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.sheet-enter-active, .sheet-leave-active { transition: opacity 300ms var(--ease-drawer); }
+.sheet-enter-active .sheet-panel, .sheet-leave-active .sheet-panel { transition: transform 360ms var(--ease-drawer); }
+.sheet-enter-from, .sheet-leave-to { opacity: 0; }
+.sheet-enter-from .sheet-panel, .sheet-leave-to .sheet-panel { transform: translateY(100%); }
+</style>
