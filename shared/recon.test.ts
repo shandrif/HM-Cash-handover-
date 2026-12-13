@@ -64,3 +64,24 @@ test("thresholds come from settings", () => {
 });
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
+
+test("sample X report, 15 Jun 2026 14:54 (Aqiq)", () => {
+  // X reports: №1 Main POS sale 1,499; №2 Drive Thru sale 8,464.40, return 14; №3 Online sale 272 (Card)
+  // POS cash 282 + 1,676; POS card = Card Wifi_D 1,916 − 14 + Manual Card 4,872.40 + 1,217
+  // Machine slips: 2 + 1,126 + 98 and 337 + 5,370.40 + 1,052
+  const i = emptyInput([{ tid: "107262502155", channel: "dineIn" }, { tid: "107262502252", channel: "driveThru" }]);
+  i.sales.dineIn.gross = 1499;
+  i.sales.driveThru.gross = 8464.4; i.sales.driveThru.returns = 14;
+  i.sales.online.gross = 272;
+  i.app.card = 272;
+  i.posCard = 1916 - 14 + 4872.4 + 1217;
+  Object.assign(i.terminals[0], { master: 2, mada: 1126, visa: 98 });
+  Object.assign(i.terminals[1], { master: 337, mada: 5370.4, visa: 1052 });
+  i.cash = 282 + 1676; // drawer matches POS cash exactly
+  const t = computeTotals(i);
+  assert.equal(t.net, 10221.4);
+  assert.equal(t.terminal, 7985.4);
+  assert.equal(t.cardDiff, -6); // machines 6 SAR under the POS card total
+  assert.equal(t.cashDiff, -6); // the sheet's rule: cash has to cover what the machines are missing
+  assert.equal(shiftFlags(t, DEFAULT_SETTINGS).length, 0); // inside ±10
+});

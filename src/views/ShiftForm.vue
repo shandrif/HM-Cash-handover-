@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ArrowLeft, Check, Loader2, Lock, Plus, Trash2 } from "lucide-vue-next";
 import {
-  APP_PAYMENTS, CHANNELS, CHANNEL_LABEL, DELIVERY, TERMINAL_FIELDS,
+  APP_PAYMENTS, CHANNELS, CHANNEL_LABEL, CHANNEL_TERMINAL, DELIVERY, TERMINAL_FIELDS,
   computeTotals, emptyInput, shiftFlags, subtractTotals, terminalTotal, type Shift, type ShiftInput, type ShiftTotals,
 } from "@shared/recon";
 import type { ShiftFormData, SubmissionSummary } from "@shared/api";
@@ -52,6 +52,7 @@ const outOfBalance = computed(() =>
   Math.abs(totals.value.cashDiff) > settings.value.tolerance || Math.abs(totals.value.cardDiff) > settings.value.tolerance);
 const belowMorning = computed(() => night && !!morning.value && full.value.net > 0 && full.value.net + 0.005 < morning.value.net);
 const scope = night ? "Full day" : "Morning";
+const report = night ? "Z report" : "X report";
 
 function addMachine() {
   const zeros = Object.fromEntries(TERMINAL_FIELDS.map(([k]) => [k, 0])) as Record<(typeof TERMINAL_FIELDS)[number][0], number>;
@@ -117,8 +118,12 @@ const headCls = "flex items-baseline gap-3";
         <p class="text-sm text-secondary">{{ subtitle }}</p>
         <h1 class="mt-1 text-[28px] leading-tight font-medium tracking-[-0.02em]">{{ SHIFT_LABEL[shift] }} shift handover</h1>
         <p v-if="night" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
-          Enter the <span class="font-medium text-foreground">full day</span>: the Z report, the machines' end-of-day settlement and all the cash in the drawer.
+          Enter the <span class="font-medium text-foreground">full day</span>: the Z report printed at closing, each machine's end-of-day reconciliation slip and all the cash in the drawer.
           The morning's {{ morning ? "handover is subtracted" : "handover will be subtracted" }} to get the night shift's share
+        </p>
+        <p v-else class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
+          Enter the <span class="font-medium text-foreground">morning so far</span>: print the X report from each POS terminal (it doesn't close the till),
+          each machine's reconciliation slip, and count the drawer
         </p>
         <p v-if="!editable && loaded" class="mt-3 flex items-center gap-2 text-sm text-secondary">
           <Lock class="size-4" :stroke-width="1.5" /> Locked after the deadline. Ask the area manager to correct it
@@ -133,11 +138,12 @@ const headCls = "flex items-baseline gap-3";
         <fieldset :disabled="!editable || !loaded" class="min-w-0 space-y-4">
           <!-- 1 · sales -->
           <section :class="sectionCls">
-            <div :class="headCls"><span class="num text-xs text-muted">01</span><h2 class="font-medium">{{ scope }} sales from the POS {{ night ? "Z report" : "report" }}</h2></div>
+            <div :class="headCls"><span class="num text-xs text-muted">01</span><h2 class="font-medium">{{ scope }} sales from the {{ report }}</h2></div>
+            <p class="mt-1 text-[13px] text-secondary">One {{ report }} per POS terminal. Copy its Total Sale and Total Return</p>
             <div class="mt-4 space-y-3">
               <div v-for="ch in CHANNELS" :key="ch"
                 class="grid grid-cols-2 gap-3 sm:grid-cols-[120px_1fr_1fr] sm:items-end">
-                <span class="col-span-2 text-sm font-medium sm:col-span-1 sm:pb-3">{{ CHANNEL_LABEL[ch] }}</span>
+                <span class="col-span-2 text-sm font-medium sm:col-span-1 sm:pb-2">{{ CHANNEL_LABEL[ch] }}<span class="block text-xs font-normal text-muted">{{ CHANNEL_TERMINAL[ch] }}</span></span>
                 <MoneyInput :id="`gross-${ch}`" v-model="input.sales[ch].gross" label="Gross sales" />
                 <MoneyInput :id="`ret-${ch}`" v-model="input.sales[ch].returns" label="Returns" />
               </div>
@@ -162,6 +168,7 @@ const headCls = "flex items-baseline gap-3";
           <!-- 3 · app payments -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">03</span><h2 class="font-medium">{{ scope }} app payments</h2></div>
+            <p class="mt-1 text-[13px] text-secondary">The lines with these names on the {{ report }}, all terminals added up, sale minus return</p>
             <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <MoneyInput v-for="[k, label] in APP_PAYMENTS" :key="k" :id="`app-${k}`" v-model="input.app[k]" :label="label" />
             </div>
@@ -170,7 +177,7 @@ const headCls = "flex items-baseline gap-3";
           <!-- 4 · card machines -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">04</span><h2 class="font-medium">Card machines</h2></div>
-            <p class="mt-1 text-[13px] text-secondary">Enter each machine's {{ night ? "end-of-day " : "" }}settlement slip, then the {{ night ? "full-day " : "" }}card total from the POS</p>
+            <p class="mt-1 text-[13px] text-secondary">Enter each machine's {{ night ? "end-of-day " : "" }}reconciliation slip: SPAN is mada, then Visa, Mastercard and GCCNET totals</p>
             <div class="mt-4 space-y-3">
               <div v-for="(t, i) in input.terminals" :key="i" class="rounded-xl bg-background/60 p-3 ring-1 ring-line sm:p-4">
                 <div class="flex flex-wrap items-end gap-3">
@@ -202,7 +209,7 @@ const headCls = "flex items-baseline gap-3";
               <Plus class="size-4" :stroke-width="1.5" /> Add a machine
             </button>
             <div class="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 sm:items-end">
-              <MoneyInput id="posCard" v-model="input.posCard" :label="`${night ? 'Full-day ' : ''}POS card total (Mada / Visa / Master)`" />
+              <MoneyInput id="posCard" v-model="input.posCard" :label="`${night ? 'Full-day ' : ''}POS card total: Card Wifi_D + Manual Card on the ${report}, all terminals, sale minus return`" />
               <div class="flex items-center justify-between gap-3 sm:h-11 sm:justify-end">
                 <span class="text-[13px] text-secondary">Machines vs POS</span>
                 <span :class="cn('num text-sm', Math.abs(totals.cardDiff) <= settings.tolerance ? 'text-accent' : 'text-negative')">

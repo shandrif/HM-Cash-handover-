@@ -14,6 +14,13 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   online: "Online",
 };
 
+/** Which POS terminal on the X/Z report each channel comes from. */
+export const CHANNEL_TERMINAL: Record<Channel, string> = {
+  dineIn: "№1 Main POS",
+  driveThru: "№2 Drive Thru",
+  online: "№3 Online",
+};
+
 export const DELIVERY = [
   ["hungerStation", "Hunger Station"],
   ["jahez", "Jahez"],
@@ -24,6 +31,7 @@ export const APP_PAYMENTS = [
   ["alRajhi", "Al-Rajhi Bank"],
   ["applePay", "Apple Pay"],
   ["card", "Card"],
+  ["giftCard", "Gift Card"],
   ["hmRewards", "Half Million Rewards"],
   ["partial", "Partial Payment"],
   ["wallet", "Wallet"],
@@ -33,8 +41,8 @@ export const TERMINAL_FIELDS = [
   ["mada", "Mada (Span)"],
   ["visa", "Visa"],
   ["master", "Master"],
-  ["gcc", "GCC"],
-  ["other", "Other"],
+  ["gcc", "GCCNET"],
+  ["other", "Other (Amex, UnionPay…)"],
 ] as const;
 
 export type DeliveryKey = (typeof DELIVERY)[number][0];
