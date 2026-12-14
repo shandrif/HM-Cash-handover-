@@ -70,9 +70,8 @@ export interface DayPoint {
   net: number;
   cash: number;
   card: number; // card machine settlements
-  other: number; // delivery apps + app payments
+  online: number; // record only
   cashDiff: number;
-  cardDiff: number;
 }
 
 export interface StoreRow extends StoreOps {
@@ -82,9 +81,8 @@ export interface StoreRow extends StoreOps {
   net: number;
   cash: number;
   card: number;
-  other: number;
+  online: number;
   cashDiff: number;
-  cardDiff: number;
   cashShare: number; // 0..1
   shifts: number;
   flags: number;

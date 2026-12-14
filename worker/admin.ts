@@ -63,10 +63,10 @@ adminRoutes.get("/overview", async (c) => {
     deadlineUtc(addDays(s.businessDate, days.length), s.shift) < now);
   const previous = { net: round(prev.reduce((a, s) => a + s.net, 0)), cashDiff: round(prev.reduce((a, s) => a + s.cashDiff, 0)) };
 
-  const zero = () => ({ net: 0, cash: 0, card: 0, other: 0, cashDiff: 0, cardDiff: 0 });
+  const zero = () => ({ net: 0, cash: 0, card: 0, online: 0, cashDiff: 0 });
   const add = (acc: ReturnType<typeof zero>, s: SubmissionSummary) => {
-    acc.net += s.net; acc.cash += s.cash; acc.card += s.terminal; acc.other += s.delivery + s.app;
-    acc.cashDiff += s.cashDiff; acc.cardDiff += s.cardDiff;
+    acc.net += s.net; acc.cash += s.cash; acc.card += s.terminal; acc.online += s.online;
+    acc.cashDiff += s.cashDiff;
     return acc;
   };
   const rounded = <T extends Record<string, number>>(o: T) =>

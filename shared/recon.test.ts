@@ -14,7 +14,8 @@ function day(gross: [number, number, number], applePay: number, wallet: number, 
 test("matches DSR sheet, 1 Nov 2026", () => {
   const t = day([4568, 12420, 331], 297, 34, 2540, { mada: 3100, visa: 671 },
                 { gcc: 45, master: 172, mada: 9064, visa: 1396.5 });
-  assert.equal(t.net, 17319);
+  assert.equal(t.net, 16988); // dine in + drive thru; online 331 is a record
+  assert.equal(t.online, 331);
   assert.equal(t.terminal, 14448.5); // sheet "Grand Total recon"
   assert.equal(t.expectedCash, 2539.5);
   assert.equal(t.cashDiff, 0.5);
@@ -23,18 +24,21 @@ test("matches DSR sheet, 1 Nov 2026", () => {
 test("matches DSR sheet, 12 Nov 2026", () => {
   const t = day([5239, 14705, 517.65], 507.65, 10, 3475, { mada: 3788, visa: 495 },
                 { master: 160, mada: 10247, visa: 1781 });
-  assert.equal(t.net, 20461.65);
+  assert.equal(t.net, 19944);
   assert.equal(t.expectedCash, 3473);
   assert.equal(t.cashDiff, 2);
 });
 
-test("cash and card off together is flagged high", () => {
+test("online, delivery apps and app payments change nothing", () => {
   const i = emptyInput([{ tid: "1", channel: "dineIn" }]);
-  i.sales.dineIn.gross = 1000; i.posCard = 700; i.terminals[0].mada = 600; i.cash = 300;
-  // expected cash = 1000 − 600 = 400, counted 300 → −100; machines − POS = −100
-  const f = shiftFlags(computeTotals(i), DEFAULT_SETTINGS);
-  assert.equal(f.length, 1);
-  assert.equal(f[0].kind, "linked");
+  i.sales.dineIn.gross = 1000; i.sales.dineIn.returns = 20; i.terminals[0].mada = 600; i.cash = 380;
+  const before = computeTotals(i);
+  i.sales.online.gross = 500; i.sales.online.returns = 50; i.delivery.jahez = 200; i.app.applePay = 90;
+  const after = computeTotals(i);
+  assert.equal(before.expectedCash, 380); // 1000 − 20 − 600
+  assert.equal(after.expectedCash, before.expectedCash);
+  assert.equal(after.cashDiff, 0);
+  assert.equal(after.online, 500);
 });
 
 test("deadlines in Riyadh time", () => {
@@ -56,7 +60,7 @@ test("night = full day − morning", () => {
 
 test("thresholds come from settings", () => {
   const i = emptyInput([{ tid: "1", channel: "dineIn" }]);
-  i.sales.dineIn.gross = 1000; i.terminals[0].mada = 900; i.posCard = 900; i.cash = 80; // short 20
+  i.sales.dineIn.gross = 1000; i.terminals[0].mada = 900; i.cash = 80; // expected 100, short 20
   assert.equal(shiftFlags(computeTotals(i), DEFAULT_SETTINGS)[0].kind, "cash_short");
   assert.equal(shiftFlags(computeTotals(i), { ...DEFAULT_SETTINGS, tolerance: 25 }).length, 0);
   assert.equal(cleanSettings({ tolerance: -5, high: "x" }).tolerance, 0);
@@ -66,22 +70,19 @@ test("thresholds come from settings", () => {
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
 test("sample X report, 15 Jun 2026 14:54 (Aqiq)", () => {
-  // X reports: №1 Main POS sale 1,499; №2 Drive Thru sale 8,464.40, return 14; №3 Online sale 272 (Card)
-  // POS cash 282 + 1,676; POS card = Card Wifi_D 1,916 − 14 + Manual Card 4,872.40 + 1,217
+  // X reports: №1 Main POS sale 1,499; №2 Drive Thru sale 8,464.40, return 14; №3 Online 272 (record)
   // Machine slips: 2 + 1,126 + 98 and 337 + 5,370.40 + 1,052
   const i = emptyInput([{ tid: "107262502155", channel: "dineIn" }, { tid: "107262502252", channel: "driveThru" }]);
   i.sales.dineIn.gross = 1499;
   i.sales.driveThru.gross = 8464.4; i.sales.driveThru.returns = 14;
   i.sales.online.gross = 272;
-  i.app.card = 272;
-  i.posCard = 1916 - 14 + 4872.4 + 1217;
   Object.assign(i.terminals[0], { master: 2, mada: 1126, visa: 98 });
   Object.assign(i.terminals[1], { master: 337, mada: 5370.4, visa: 1052 });
-  i.cash = 282 + 1676; // drawer matches POS cash exactly
+  i.cash = 1958; // the X report's cash lines, 282 + 1,676
   const t = computeTotals(i);
-  assert.equal(t.net, 10221.4);
+  assert.equal(t.net, 9949.4);
   assert.equal(t.terminal, 7985.4);
-  assert.equal(t.cardDiff, -6); // machines 6 SAR under the POS card total
-  assert.equal(t.cashDiff, -6); // the sheet's rule: cash has to cover what the machines are missing
+  assert.equal(t.expectedCash, 1964);
+  assert.equal(t.cashDiff, -6);
   assert.equal(shiftFlags(t, DEFAULT_SETTINGS).length, 0); // inside ±10
 });

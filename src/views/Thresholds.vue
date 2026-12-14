@@ -6,7 +6,7 @@ import { api, me, settings } from "@/lib/api";
 import AdminHeader from "@/components/AdminHeader.vue";
 
 // percentages are edited as whole numbers (65 %) and stored as fractions (0.65)
-const PERCENT: (keyof Settings)[] = ["cashShareRatio", "cashShareMinDrop", "linkedMatch"];
+const PERCENT: (keyof Settings)[] = ["cashShareRatio", "cashShareMinDrop"];
 const toForm = (s: Settings) =>
   Object.fromEntries(Object.entries(s).map(([k, v]) => [k, PERCENT.includes(k as keyof Settings) ? Math.round(v * 1000) / 10 : v])) as Settings;
 const form = ref<Settings>(toForm(settings.value));
@@ -15,11 +15,10 @@ const saved = ref(false);
 const error = ref("");
 
 const fields: { key: keyof Settings; label: string; unit: string; help: string }[] = [
-  { key: "tolerance", label: "Balanced within", unit: "SAR", help: "A shift's cash or card variance inside ± this counts as balanced. Outside it, staff must add a note and the shift is flagged" },
-  { key: "high", label: "High severity above", unit: "SAR", help: "A shortage, overage or card mismatch beyond this is marked high and listed first" },
+  { key: "tolerance", label: "Balanced within", unit: "SAR", help: "A shift's cash variance inside ± this counts as balanced. Outside it, staff must add a note and the shift is flagged" },
+  { key: "high", label: "High severity above", unit: "SAR", help: "A cash shortage or overage beyond this is marked high and listed first" },
   { key: "cashShareRatio", label: "Cash share alert below", unit: "% of usual", help: "Flags a day when the store's cash share of sales falls under this share of its own 14-day average, a sign of sales not being rung up" },
   { key: "cashShareMinDrop", label: "…and at least", unit: "points lower", help: "Ignores small swings: the drop must also be at least this many percentage points" },
-  { key: "linkedMatch", label: "Cash and card linked within", unit: "%", help: "When cash and card are both off in the same direction by amounts this close, they're flagged together: a card sale settled in cash" },
 ];
 
 const changed = computed(() => JSON.stringify(form.value) !== JSON.stringify(toForm(settings.value)));

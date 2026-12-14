@@ -38,22 +38,23 @@ function shiftInput(r: () => number, size: number, cashier: string, opts: { skim
   i.sales.driveThru.gross = round(gross * 0.47);
   i.sales.online.gross = round(gross - i.sales.dineIn.gross - i.sales.driveThru.gross);
   i.sales.dineIn.returns = r() < 0.3 ? round(10 + r() * 40) : 0;
-  const net = gross - i.sales.dineIn.returns;
+  i.sales.driveThru.returns = r() < 0.2 ? round(10 + r() * 30) : 0;
+  // what cash and cards have to cover: dine in + drive thru, less returns (online is a record)
+  const net = round(i.sales.dineIn.gross + i.sales.driveThru.gross - i.sales.dineIn.returns - i.sales.driveThru.returns);
   i.delivery[DELIVERY[0][0]] = round(i.sales.online.gross * 0.55);
   i.delivery[DELIVERY[1][0]] = round(i.sales.online.gross * 0.35);
   i.delivery[DELIVERY[2][0]] = round(i.sales.online.gross - i.delivery.hungerStation - i.delivery.jahez);
-  i.app[APP_PAYMENTS[1][0]] = round(net * 0.03);
-  i.app[APP_PAYMENTS[3][0]] = round(net * 0.015);
+  i.app[APP_PAYMENTS[1][0]] = round(i.sales.online.gross * 0.06);
+  i.app[APP_PAYMENTS[4][0]] = round(i.sales.online.gross * 0.04);
   const cashShare = opts.skim ? 0.07 : 0.17 + r() * 0.06;
   const cash = round(net * cashShare);
-  const card = round(net - i.sales.online.gross - i.app.applePay - i.app.hmRewards - cash);
+  const card = round(net - cash);
   i.terminals[0].tid = `${cashier.slice(0, 2).toUpperCase()}01`;
   i.terminals[1].tid = `${cashier.slice(0, 2).toUpperCase()}02`;
   i.terminals[0].mada = round(card * 0.45 * 0.75);
   i.terminals[0].visa = round(card * 0.45 * 0.25);
   i.terminals[1].mada = round(card * 0.55 * 0.75);
   i.terminals[1].visa = round(card - i.terminals[0].mada - i.terminals[0].visa - i.terminals[1].mada);
-  i.posCard = card;
   i.cash = round(cash + Math.round((r() - 0.5) * 4));
   i.cashier = cashier;
   return i;
@@ -71,7 +72,6 @@ function addInputs(a: ShiftInput, b: ShiftInput, cashier: string): ShiftInput {
     t.mada = round(t.mada + b.terminals[n].mada);
     t.visa = round(t.visa + b.terminals[n].visa);
   });
-  out.posCard = round(a.posCard + b.posCard);
   out.cash = round(a.cash + b.cash);
   out.cashier = cashier;
   return out;
@@ -87,8 +87,8 @@ function row(code: string, date: string, shift: Shift, input: ShiftInput, at: nu
   const t = computeTotals(input);
   const late = at > deadlineUtc(date, shift) ? 1 : 0;
   out.push(
-    `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, net, delivery, app, pos_card, terminal, cash, expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late) ` +
-    `SELECT s.id, ${q(date)}, ${q(shift)}, ${q(JSON.stringify(input))}, ${t.gross}, ${t.returns}, ${t.net}, ${t.delivery}, ${t.app}, ${t.posCard}, ${t.terminal}, ${t.cash}, ${t.expectedCash}, ${t.cashDiff}, ${t.cardDiff}, ${q(input.cashier)}, ${at}, u.id, ${late} ` +
+    `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, net, online, delivery, app, pos_card, terminal, cash, expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late) ` +
+    `SELECT s.id, ${q(date)}, ${q(shift)}, ${q(JSON.stringify(input))}, ${t.gross}, ${t.returns}, ${t.net}, ${t.online}, ${t.delivery}, ${t.app}, 0, ${t.terminal}, ${t.cash}, ${t.expectedCash}, ${t.cashDiff}, 0, ${q(input.cashier)}, ${at}, u.id, ${late} ` +
     `FROM stores s JOIN users u ON u.store_id = s.id WHERE s.code = ${q(code)} LIMIT 1;`,
   );
 }
@@ -112,10 +112,8 @@ codes.forEach((code, idx) => {
     if (nAt > now) continue;
     const nightOnly = shiftInput(r, size * 1.3, b, { skim: idx % 31 === 11 && back <= 4 });
     if (idx % 23 === 5 && back % 4 === 1) {
-      // planted: card sale keyed in POS as card but cash missing by the same amount
-      const x = round(120 + r() * 200);
-      nightOnly.posCard = round(nightOnly.posCard + x);
-      nightOnly.cash = round(nightOnly.cash - x);
+      // planted: cash missing from the drawer
+      nightOnly.cash = round(nightOnly.cash - round(120 + r() * 200));
     }
     row(code, date, "night", addInputs(morning, nightOnly, b), nAt);
   }

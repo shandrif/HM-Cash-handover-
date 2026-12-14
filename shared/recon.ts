@@ -1,12 +1,15 @@
-// Cash handover reconciliation — the same math as the DSR sheet, per shift.
-//   Net sales      = gross − returns (Dine in + Drive thru + Online)
-//   Expected cash  = net − delivery apps − app payments − card terminal recon
-//   Cash variance  = counted cash − expected cash          (sheet row "Diff")
-//   Card variance  = card terminal recon − POS card total  (new: POS Mada/Visa/Master vs machines)
+// Cash handover reconciliation, per shift.
+//   Sales          = Dine in + Drive thru − their returns   (X report totals morning, Z report full day)
+//   Card recon     = what the mada machines settled, by card type
+//   Expected cash  = sales − card recon
+//   Cash variance  = counted cash − expected cash
+// Online, delivery apps and app payments are kept as records only: they change no figure.
 
 export type Shift = "morning" | "night";
 export const CHANNELS = ["dineIn", "driveThru", "online"] as const;
 export type Channel = (typeof CHANNELS)[number];
+/** The channels that count: the store's own tills, where cash and cards are taken. */
+export const COUNTED = ["dineIn", "driveThru"] as const;
 
 export const CHANNEL_LABEL: Record<Channel, string> = {
   dineIn: "Dine in",
@@ -58,7 +61,6 @@ export interface ShiftInput {
   sales: Record<Channel, { gross: number; returns: number }>;
   delivery: Record<DeliveryKey, number>;
   app: Record<AppKey, number>;
-  posCard: number; // POS report: Mada/Visa/Master
   terminals: TerminalRecon[];
   cash: number; // counted cash handed over
   cashier: string;
@@ -66,17 +68,16 @@ export interface ShiftInput {
 }
 
 export interface ShiftTotals {
-  gross: number;
-  returns: number;
-  net: number;
-  delivery: number;
-  app: number;
-  posCard: number;
-  terminal: number;
-  cash: number;
+  gross: number; // dine in + drive thru
+  returns: number; // dine in + drive thru
+  net: number; // gross − returns: the sales cash and cards have to add up to
+  online: number; // record only
+  delivery: number; // record only
+  app: number; // record only
+  terminal: number; // card machines
+  cash: number; // counted
   expectedCash: number;
   cashDiff: number;
-  cardDiff: number;
 }
 
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -88,27 +89,23 @@ export function terminalTotal(t: TerminalRecon) {
 }
 
 export function computeTotals(i: ShiftInput): ShiftTotals {
-  const gross = sum(CHANNELS.map((c) => i.sales[c].gross));
-  const returns = sum(CHANNELS.map((c) => i.sales[c].returns));
+  const gross = sum(COUNTED.map((c) => i.sales[c].gross));
+  const returns = sum(COUNTED.map((c) => i.sales[c].returns));
   const net = round(gross - returns);
-  const delivery = sum(DELIVERY.map(([k]) => i.delivery[k]));
-  const app = sum(APP_PAYMENTS.map(([k]) => i.app[k]));
   const terminal = sum(i.terminals.map(terminalTotal));
-  const expectedCash = round(net - delivery - app - terminal);
+  const expectedCash = round(net - terminal);
   const cash = round(n(i.cash));
-  const posCard = round(n(i.posCard));
   return {
     gross,
     returns,
     net,
-    delivery,
-    app,
-    posCard,
+    online: round(n(i.sales.online.gross)),
+    delivery: sum(DELIVERY.map(([k]) => i.delivery[k])),
+    app: sum(APP_PAYMENTS.map(([k]) => i.app[k])),
     terminal,
     cash,
     expectedCash,
     cashDiff: round(cash - expectedCash),
-    cardDiff: round(terminal - posCard),
   };
 }
 
@@ -128,7 +125,6 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
     },
     delivery: zeros(DELIVERY),
     app: zeros(APP_PAYMENTS),
-    posCard: 0,
     terminals: (terminals.length ? terminals : DEFAULT_TERMINALS).map((t) => ({ ...t, ...zeros(TERMINAL_FIELDS) })),
     cash: 0,
     cashier: "",
@@ -141,7 +137,7 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
 // the whole day's cash). The night shift's own share is the difference.
 
 const TOTAL_KEYS = [
-  "gross", "returns", "net", "delivery", "app", "posCard", "terminal", "cash", "expectedCash", "cashDiff", "cardDiff",
+  "gross", "returns", "net", "online", "delivery", "app", "terminal", "cash", "expectedCash", "cashDiff",
 ] as const satisfies readonly (keyof ShiftTotals)[];
 
 export function subtractTotals(day: ShiftTotals, morning: ShiftTotals | null): ShiftTotals {
@@ -156,7 +152,6 @@ export interface Settings {
   high: number; // SAR: beyond this, a variance is high severity
   cashShareRatio: number; // flag a day when its cash share is below this fraction of the store's 14-day average
   cashShareMinDrop: number; // ...and at least this many points (0.04 = 4 points) lower
-  linkedMatch: number; // cash and card gaps within this fraction of each other count as "together"
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -164,7 +159,6 @@ export const DEFAULT_SETTINGS: Settings = {
   high: 50,
   cashShareRatio: 0.65,
   cashShareMinDrop: 0.04,
-  linkedMatch: 0.15,
 };
 
 /** Bounds the admin form and the API both enforce. */
@@ -173,7 +167,6 @@ export const SETTINGS_LIMITS: Record<keyof Settings, [number, number]> = {
   high: [1, 100000],
   cashShareRatio: [0.1, 0.99],
   cashShareMinDrop: [0, 0.5],
-  linkedMatch: [0, 1],
 };
 
 export function cleanSettings(raw: unknown): Settings {
@@ -190,7 +183,7 @@ export function cleanSettings(raw: unknown): Settings {
 
 export type Severity = "high" | "medium";
 export interface Flag {
-  kind: "cash_short" | "cash_over" | "card_mismatch" | "linked" | "cash_share" | "late" | "missing";
+  kind: "cash_short" | "cash_over" | "cash_share" | "late" | "missing";
   severity: Severity;
   label: string;
   detail: string;
@@ -206,46 +199,14 @@ const sar = (v: number) =>
 
 /** Flags that can be read from one shift on its own. */
 export function shiftFlags(t: ShiftTotals, s: Settings): Flag[] {
-  const flags: Flag[] = [];
-  const cash = varianceState(t.cashDiff, s.tolerance);
-  const cardOff = Math.abs(t.cardDiff) > s.tolerance;
-
-  // Cash and card off by about the same amount, in the same direction:
-  // a card sale settled in cash (or the reverse) and the cash did not reach the drawer.
-  if (cash !== "ok" && cardOff && Math.sign(t.cashDiff) === Math.sign(t.cardDiff) &&
-      Math.abs(t.cashDiff - t.cardDiff) <= Math.max(s.tolerance, Math.abs(t.cardDiff) * s.linkedMatch)) {
-    flags.push({
-      kind: "linked",
-      severity: "high",
-      label: "Cash and card off together",
-      detail: `Cash ${sar(t.cashDiff)} and card ${sar(t.cardDiff)} SAR move together`,
-    });
-    return flags;
-  }
-  if (cash === "short") {
-    flags.push({
-      kind: "cash_short",
-      severity: t.cashDiff < -s.high ? "high" : "medium",
-      label: "Cash short",
-      detail: `${sar(t.cashDiff)} SAR vs expected`,
-    });
-  } else if (cash === "over") {
-    flags.push({
-      kind: "cash_over",
-      severity: t.cashDiff > s.high ? "high" : "medium",
-      label: "Cash over",
-      detail: `${sar(t.cashDiff)} SAR vs expected`,
-    });
-  }
-  if (cardOff) {
-    flags.push({
-      kind: "card_mismatch",
-      severity: Math.abs(t.cardDiff) > s.high ? "high" : "medium",
-      label: "Card machines ≠ POS",
-      detail: `Machines ${sar(t.cardDiff)} SAR vs POS card`,
-    });
-  }
-  return flags;
+  const state = varianceState(t.cashDiff, s.tolerance);
+  if (state === "ok") return [];
+  return [{
+    kind: state === "short" ? "cash_short" : "cash_over",
+    severity: Math.abs(t.cashDiff) > s.high ? "high" : "medium",
+    label: state === "short" ? "Cash short" : "Cash over",
+    detail: `${sar(t.cashDiff)} SAR vs expected`,
+  }];
 }
 
 // ---- Deadlines (Asia/Riyadh, UTC+3, no DST) -------------------------------

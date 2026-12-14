@@ -96,7 +96,7 @@ const netChange = computed(() => {
   return p > 0 && t.value ? (t.value.net - p) / p : null;
 });
 const missing = computed(() => data.value?.flags.filter((f) => f.flag.kind === "missing").length ?? 0);
-const shortShifts = computed(() => data.value?.flags.filter((f) => f.flag.kind === "cash_short" || f.flag.kind === "linked").length ?? 0);
+const shortShifts = computed(() => data.value?.flags.filter((f) => f.flag.kind === "cash_short").length ?? 0);
 
 // ---- rows: stores, or stores rolled up by the chosen dimension ---------------------
 interface Row extends Omit<StoreRow, "today" | "id" | "code"> {
@@ -111,7 +111,7 @@ const rows = computed<Row[]>(() => {
   const groups = new Map<string, StoreRow[]>();
   for (const s of stores) groups.set(s[dim] || "Unassigned", [...(groups.get(s[dim] || "Unassigned") ?? []), s]);
   return [...groups.entries()].map(([name, list]) => {
-    const sum = (k: "net" | "cash" | "card" | "other" | "cashDiff" | "cardDiff" | "flags" | "highFlags" | "shifts") =>
+    const sum = (k: "net" | "cash" | "card" | "online" | "cashDiff" | "flags" | "highFlags" | "shifts") =>
       Math.round(list.reduce((a, s) => a + s[k], 0) * 100) / 100;
     const first = list[0];
     return {
@@ -120,7 +120,7 @@ const rows = computed<Row[]>(() => {
       rom: dim === "rom" ? name : new Set(list.map((s) => s.rom)).size === 1 ? first.rom : "",
       areaManager: dim === "areaManager" ? name : new Set(list.map((s) => s.areaManager)).size === 1 ? first.areaManager : "",
       city: dim === "city" ? name : new Set(list.map((s) => s.city)).size === 1 ? first.city : "",
-      net: sum("net"), cash: sum("cash"), card: sum("card"), other: sum("other"), cashDiff: sum("cashDiff"), cardDiff: sum("cardDiff"),
+      net: sum("net"), cash: sum("cash"), card: sum("card"), online: sum("online"), cashDiff: sum("cashDiff"),
       flags: sum("flags"), highFlags: sum("highFlags"), shifts: sum("shifts"),
       cashShare: sum("net") > 0 ? sum("cash") / sum("net") : 0,
       missingToday: list.reduce((a, s) => a + Object.values(s.today).filter((x) => x === "missing").length, 0),
@@ -129,14 +129,14 @@ const rows = computed<Row[]>(() => {
   });
 });
 
-type SortKey = "name" | "city" | "areaManager" | "rom" | "net" | "cash" | "card" | "cashShare" | "cashDiff" | "cardDiff" | "flags";
+type SortKey = "name" | "city" | "areaManager" | "rom" | "net" | "cash" | "card" | "cashShare" | "cashDiff" | "flags";
 const sortKey = ref<SortKey>("flags");
 const sortDir = ref<1 | -1>(-1);
 const TEXT_KEYS: SortKey[] = ["name", "city", "areaManager", "rom"];
 function sortBy(k: SortKey) {
   if (sortKey.value === k) sortDir.value = sortDir.value === 1 ? -1 : 1;
   // text A→Z, variances most-short first, everything else largest first
-  else { sortKey.value = k; sortDir.value = TEXT_KEYS.includes(k) || k === "cashDiff" || k === "cardDiff" ? 1 : -1; }
+  else { sortKey.value = k; sortDir.value = TEXT_KEYS.includes(k) || k === "cashDiff" ? 1 : -1; }
 }
 const sorted = computed(() => {
   const k = sortKey.value;
@@ -157,9 +157,9 @@ const columns = computed(() => {
   if (groupBy.value === "areaManager") cols.push({ key: "rom", label: "ROM" });
   if (groupBy.value === "city") cols.push({ key: "rom", label: "ROM" });
   cols.push(
-    { key: "net", label: "Net sales", num: true }, { key: "cash", label: "Cash", num: true }, { key: "card", label: "Card", num: true },
+    { key: "net", label: "Sales", num: true }, { key: "cash", label: "Cash", num: true }, { key: "card", label: "Card", num: true },
     { key: "cashShare", label: "Cash share", num: true }, { key: "cashDiff", label: "Cash var.", num: true },
-    { key: "cardDiff", label: "Card var.", num: true }, { key: "flags", label: "To review", num: true },
+    { key: "flags", label: "To review", num: true },
   );
   return cols;
 });
@@ -181,7 +181,7 @@ const chartItems = computed<ChartItem[]>(() => {
   if (period.value === "today") {
     return [...rows.value].sort((a, b) => b.net - a.net).slice(0, 30).map((r) => ({
       key: r.key, label: r.code || r.name.split(" ")[0], sub: r.code ? `${r.code} ${r.name}` : r.name,
-      net: r.net, cash: r.cash, card: r.card, other: r.other, cashDiff: r.cashDiff,
+      net: r.net, cash: r.cash, card: r.card, cashDiff: r.cashDiff,
     }));
   }
   return data.value.days.map((d) => ({
@@ -252,7 +252,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
       <!-- stats -->
       <section class="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div class="rounded-2xl border border-line bg-card p-4 sm:p-5">
-          <div class="text-[13px] text-secondary">Net sales</div>
+          <div class="text-[13px] text-secondary">Sales</div>
           <div class="mt-3 flex items-baseline gap-1.5"><NumberTicker :value="t?.net ?? 0" :decimal-places="0" class="figure text-[24px] leading-none font-medium sm:text-[30px]" /><span class="num text-xs text-muted">SAR</span></div>
           <div class="mt-3 flex items-center gap-1 text-xs text-secondary">
             <template v-if="netChange != null">
@@ -265,13 +265,13 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
         <div class="rounded-2xl border border-line bg-card p-4 sm:p-5">
           <div class="text-[13px] text-secondary">Cash counted</div>
           <div class="mt-3 flex items-baseline gap-1.5"><NumberTicker :value="t?.cash ?? 0" :decimal-places="0" class="figure text-[24px] leading-none font-medium sm:text-[30px]" /><span class="num text-xs text-muted">SAR</span></div>
-          <div class="mt-3 text-xs text-secondary"><span class="num">{{ t && t.net ? pct(t.cash / t.net) : "–" }}</span> of net sales</div>
+          <div class="mt-3 text-xs text-secondary"><span class="num">{{ t && t.net ? pct(t.cash / t.net) : "–" }}</span> of sales</div>
         </div>
         <div class="rounded-2xl border border-line bg-card p-4 sm:p-5">
           <div class="text-[13px] text-secondary">Card machines</div>
           <div class="mt-3 flex items-baseline gap-1.5"><NumberTicker :value="t?.card ?? 0" :decimal-places="0" class="figure text-[24px] leading-none font-medium sm:text-[30px]" /><span class="num text-xs text-muted">SAR</span></div>
           <div class="mt-3 text-xs text-secondary">
-            <span class="num">{{ t && t.net ? pct(t.card / t.net) : "–" }}</span> of net sales · vs POS <span :class="cn('num', t && Math.abs(t.cardDiff) > settings.tolerance && 'text-negative')">{{ t ? signed(t.cardDiff) : "" }}</span>
+            <span class="num">{{ t && t.net ? pct(t.card / t.net) : "–" }}</span> of sales
           </div>
         </div>
         <div class="rounded-2xl border border-line bg-card p-4 sm:p-5">
@@ -378,7 +378,6 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
                 <td class="num px-3 text-right text-secondary">{{ money0(r.card) }}</td>
                 <td class="num px-3 text-right text-secondary">{{ pct(r.cashShare) }}</td>
                 <td class="px-3 text-right"><VarianceChip :value="r.cashDiff" /></td>
-                <td class="px-3 text-right"><VarianceChip :value="r.cardDiff" /></td>
                 <td class="num py-3 pr-6 pl-3 text-right">
                   <span v-if="r.flags" :class="cn('inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs', r.highFlags ? 'bg-negative-soft text-negative' : 'bg-warning-soft text-warning')">{{ r.flags }}</span>
                   <span v-else class="text-xs text-muted">–</span>
@@ -421,8 +420,8 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
       </section>
 
       <p class="mt-6 text-xs text-muted">
-        Expected cash = net sales − delivery apps − app payments − card machines. Night shift = full day − morning.
-        Balanced within ±{{ settings.tolerance }} SAR. Card variance compares the machines' settlement with the POS card total.
+        Sales = dine in + drive thru − returns, from the X report (morning) and Z report (full day). Expected cash = sales − card machines.
+        Night shift = full day − morning. Balanced within ±{{ settings.tolerance }} SAR. Online, delivery apps and app payments are records only.
       </p>
     </main>
 

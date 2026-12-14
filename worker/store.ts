@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  APP_PAYMENTS, CHANNELS, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc,
+  APP_PAYMENTS, CHANNELS, COUNTED, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc,
   round, subtractTotals, type Channel, type Shift, type ShiftInput,
 } from "../shared/recon";
 import type { ShiftFormData, ShiftSlot, StoreToday } from "../shared/api";
@@ -23,14 +23,13 @@ function cleanInput(raw: any): ShiftInput {
   const terminals = Array.isArray(raw?.terminals) ? raw.terminals.slice(0, 8) : [];
   return {
     sales: Object.fromEntries(
-      CHANNELS.map((c) => [c, { gross: num(raw?.sales?.[c]?.gross), returns: num(raw?.sales?.[c]?.returns) }]),
+      CHANNELS.map((c) => [c, { gross: num(raw?.sales?.[c]?.gross), returns: c === "online" ? 0 : num(raw?.sales?.[c]?.returns) }]),
     ) as ShiftInput["sales"],
     delivery: pick(raw?.delivery, DELIVERY),
     app: pick(raw?.app, APP_PAYMENTS),
-    posCard: num(raw?.posCard),
     terminals: terminals.map((t: any) => ({
       tid: text(t?.tid, 20).replace(/[^\w-]/g, ""),
-      channel: (CHANNELS as readonly string[]).includes(t?.channel) ? (t.channel as Channel) : "dineIn",
+      channel: (COUNTED as readonly string[]).includes(t?.channel) ? (t.channel as Channel) : "dineIn",
       ...pick(t, TERMINAL_FIELDS),
     })),
     cash: num(raw?.cash),
@@ -116,7 +115,7 @@ storeRoutes.put("/submission", async (c) => {
   }
   const own = shift === "night" ? subtractTotals(t, morning) : t;
   const s = me.settings;
-  if ((Math.abs(own.cashDiff) > s.tolerance || Math.abs(own.cardDiff) > s.tolerance) && !input.notes) {
+  if (Math.abs(own.cashDiff) > s.tolerance && !input.notes) {
     return c.json({ error: "Explain the difference in the notes before submitting" }, 400);
   }
 
@@ -124,16 +123,15 @@ storeRoutes.put("/submission", async (c) => {
   const machines = input.terminals.filter((x) => x.tid).map((x) => ({ tid: x.tid, channel: x.channel }));
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, net, delivery, app, pos_card, terminal, cash,
+      `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, net, online, delivery, app, pos_card, terminal, cash,
          expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?)
        ON CONFLICT (store_id, business_date, shift) DO UPDATE SET
-         data = excluded.data, gross = excluded.gross, returns = excluded.returns, net = excluded.net,
-         delivery = excluded.delivery, app = excluded.app, pos_card = excluded.pos_card, terminal = excluded.terminal,
-         cash = excluded.cash, expected_cash = excluded.expected_cash, cash_diff = excluded.cash_diff,
-         card_diff = excluded.card_diff, cashier = excluded.cashier, submitted_by = excluded.submitted_by`,
-    ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.net, t.delivery, t.app, t.posCard, t.terminal,
-      t.cash, t.expectedCash, t.cashDiff, t.cardDiff, input.cashier, existing?.submitted_at ?? now, me.id, late),
+         data = excluded.data, gross = excluded.gross, returns = excluded.returns, net = excluded.net, online = excluded.online,
+         delivery = excluded.delivery, app = excluded.app, terminal = excluded.terminal,
+         cash = excluded.cash, expected_cash = excluded.expected_cash, cash_diff = excluded.cash_diff, cashier = excluded.cashier, submitted_by = excluded.submitted_by`,
+    ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.net, t.online, t.delivery, t.app, t.terminal,
+      t.cash, t.expectedCash, t.cashDiff, input.cashier, existing?.submitted_at ?? now, me.id, late),
     // remember the store's card machines for next time
     c.env.DB.prepare("UPDATE stores SET terminals = ? WHERE id = ?").bind(JSON.stringify(machines), store.id),
   ]);

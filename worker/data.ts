@@ -19,18 +19,18 @@ export const toStore = (r: StoreRowDb): StoreInfo => ({
 
 export interface SubRowDb {
   id: number; store_id: number; business_date: string; shift: Shift;
-  gross: number; returns: number; net: number; delivery: number; app: number; pos_card: number; terminal: number;
-  cash: number; expected_cash: number; cash_diff: number; card_diff: number;
+  gross: number; returns: number; net: number; online: number; delivery: number; app: number; terminal: number;
+  cash: number; expected_cash: number; cash_diff: number;
   submitted_at: number; late: number; cashier: string;
 }
 
 /** Columns needed for summaries: no JSON payload, so large ranges stay cheap. */
-export const SUM_COLS = `s.id, s.store_id, s.business_date, s.shift, s.gross, s.returns, s.net, s.delivery, s.app,
-  s.pos_card, s.terminal, s.cash, s.expected_cash, s.cash_diff, s.card_diff, s.submitted_at, s.late, s.cashier`;
+export const SUM_COLS = `s.id, s.store_id, s.business_date, s.shift, s.gross, s.returns, s.net, s.online, s.delivery, s.app,
+  s.terminal, s.cash, s.expected_cash, s.cash_diff, s.submitted_at, s.late, s.cashier`;
 
 export const totalsOf = (r: SubRowDb): ShiftTotals => ({
-  gross: r.gross, returns: r.returns, net: r.net, delivery: r.delivery, app: r.app, posCard: r.pos_card,
-  terminal: r.terminal, cash: r.cash, expectedCash: r.expected_cash, cashDiff: r.cash_diff, cardDiff: r.card_diff,
+  gross: r.gross, returns: r.returns, net: r.net, online: r.online, delivery: r.delivery, app: r.app,
+  terminal: r.terminal, cash: r.cash, expectedCash: r.expected_cash, cashDiff: r.cash_diff,
 });
 
 export function lateFlag(at: number, date: string, shift: Shift): Flag {

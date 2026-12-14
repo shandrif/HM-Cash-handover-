@@ -21,7 +21,6 @@ const props = defineProps<{
 
 const cashState = computed(() =>
   Math.abs(props.totals.cashDiff) <= settings.value.tolerance ? "ok" : props.totals.cashDiff < 0 ? "short" : "over");
-const cardOk = computed(() => Math.abs(props.totals.cardDiff) <= settings.value.tolerance);
 const tone = { ok: "text-accent", short: "text-negative", over: "text-warning" } as const;
 const stateText = computed(() => ({
   ok: "Balanced",
@@ -42,15 +41,14 @@ const stateText = computed(() => ({
       </div>
 
       <dl v-if="day" class="num mt-5 space-y-2 rounded-lg bg-background/70 px-3 py-2.5 text-[13px] ring-1 ring-line">
-        <div class="flex justify-between"><dt class="text-secondary">Full-day net sales</dt><dd>{{ money(day.net) }}</dd></div>
+        <div class="flex justify-between"><dt class="text-secondary">Full-day sales</dt><dd>{{ money(day.net) }}</dd></div>
         <div class="flex justify-between text-secondary"><dt>− Morning shift</dt><dd>{{ money(morning?.net ?? 0) }}</dd></div>
         <div v-if="!morning" class="font-sans text-xs text-warning">No morning handover yet, so this is the full day</div>
       </dl>
 
       <dl class="num mt-5 space-y-2 text-[13px]">
-        <div class="flex justify-between"><dt class="text-secondary">{{ day ? "Night net sales" : "Net sales" }}</dt><dd>{{ money(totals.net) }}</dd></div>
-        <div class="flex justify-between text-secondary"><dt>− Delivery apps</dt><dd>{{ money(totals.delivery) }}</dd></div>
-        <div class="flex justify-between text-secondary"><dt>− App payments</dt><dd>{{ money(totals.app) }}</dd></div>
+        <div class="flex justify-between"><dt class="text-secondary">{{ day ? "Night: dine in + drive thru" : "Dine in + drive thru" }}</dt><dd>{{ money(totals.gross) }}</dd></div>
+        <div class="flex justify-between text-secondary"><dt>− Returns</dt><dd>{{ money(totals.returns) }}</dd></div>
         <div class="flex justify-between text-secondary"><dt>− Card machines</dt><dd>{{ money(totals.terminal) }}</dd></div>
         <div class="flex justify-between border-t border-dashed border-line-strong pt-2"><dt>Expected cash</dt><dd>{{ money(totals.expectedCash) }}</dd></div>
         <div class="flex justify-between"><dt>Counted cash</dt><dd>{{ money(totals.cash) }}</dd></div>
@@ -68,12 +66,10 @@ const stateText = computed(() => ({
       </div>
 
       <dl class="num mt-4 space-y-2 border-t border-dashed border-line-strong pt-4 text-[13px]">
-        <div class="flex justify-between text-secondary"><dt>Card machines</dt><dd>{{ money(totals.terminal) }}</dd></div>
-        <div class="flex justify-between text-secondary"><dt>POS card total</dt><dd>{{ money(totals.posCard) }}</dd></div>
-        <div class="flex justify-between">
-          <dt>Card variance</dt>
-          <dd :class="cardOk ? 'text-accent' : 'text-negative'">{{ signed(totals.cardDiff) }}</dd>
-        </div>
+        <div class="font-sans text-xs text-muted">For the record</div>
+        <div class="flex justify-between text-secondary"><dt>Online</dt><dd>{{ money(totals.online) }}</dd></div>
+        <div class="flex justify-between text-secondary"><dt>Delivery apps</dt><dd>{{ money(totals.delivery) }}</dd></div>
+        <div class="flex justify-between text-secondary"><dt>App payments</dt><dd>{{ money(totals.app) }}</dd></div>
       </dl>
 
       <ul v-if="flags?.length" class="mt-4 space-y-1.5 border-t border-dashed border-line-strong pt-4">

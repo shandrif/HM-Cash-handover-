@@ -10,19 +10,23 @@ DSR workbook (one sheet per day plus `Main`) with two forms per store per day:
 
 Live prototype: https://hm-cash-handover.magictales64.workers.dev
 
-## The math (same as the DSR sheet)
+## The math
+
+Morning figures come from the **X report** (the till isn't closed). Night figures come from the
+**Z report** printed at closing, which covers the full day.
 
 ```
-Net sales      = gross − returns              (Dine in + Drive thru + Online)
-Expected cash  = net − delivery apps − app payments − card machine settlements
-Cash variance  = counted cash − expected cash  (sheet row "Diff")
-Card variance  = card machines − POS card total (Mada/Visa/Master in POS vs the machines)
+Sales          = Dine in + Drive thru − their returns   (Total Sale / Total Return per terminal)
+Card machines  = mada machine reconciliation slips, by card type (SPAN/mada, Visa, Mastercard, GCCNET, other)
+Expected cash  = Sales − Card machines
+Cash variance  = counted cash − expected cash
 Night share    = full day − morning, for every figure above
 ```
 
+Online, the delivery apps and the app payments are recorded with each handover but change no figure.
 Night rows store the full-day figures, and the night share is worked out when the data is read.
 A full day lower than the morning is refused, both in the form and by the API.
-`shared/recon.test.ts` checks the math against 1 and 12 Nov 2026 from the sheet.
+`shared/recon.test.ts` checks the rule against the DSR sheet (1 and 12 Nov 2026) and the 15 Jun X report sample.
 
 ## What gets flagged
 
@@ -31,8 +35,6 @@ Admins set every threshold on the **Thresholds** page, and they are stored in D1
 | Flag | Rule |
 | --- | --- |
 | Cash short / over | Cash variance beyond the tolerance; high beyond the high level |
-| Card machines ≠ POS | Card variance beyond the tolerance |
-| Cash and card off together | Both off by about the same amount, in the same direction |
 | Cash share dropped | A day's cash share is below a set fraction of the store's 14-day average, and at least a set number of points lower |
 | Submitted late / Not submitted | Against the 14:00 and 02:00 deadlines |
 

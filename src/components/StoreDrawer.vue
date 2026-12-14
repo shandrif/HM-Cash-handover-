@@ -39,8 +39,7 @@ const totals = computed(() => {
   return {
     net, cash, share: net ? cash / net : 0,
     cashDiff: s.reduce((a, x) => a + x.cashDiff, 0),
-    cardDiff: s.reduce((a, x) => a + x.cardDiff, 0),
-    short: s.filter((x) => x.flags.some((f) => f.kind === "cash_short" || f.kind === "linked")).length,
+    short: s.filter((x) => x.flags.some((f) => f.kind === "cash_short")).length,
   };
 });
 </script>
@@ -66,7 +65,7 @@ const totals = computed(() => {
             <div v-if="!detail" class="space-y-2"><div v-for="i in 6" :key="i" class="h-14 animate-pulse rounded-xl bg-raised" /></div>
             <template v-else>
               <dl class="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-                <div><dt class="text-xs text-secondary">Net sales</dt><dd class="num mt-1 text-[17px]">{{ money(totals.net) }}</dd></div>
+                <div><dt class="text-xs text-secondary">Sales</dt><dd class="num mt-1 text-[17px]">{{ money(totals.net) }}</dd></div>
                 <div><dt class="text-xs text-secondary">Cash share</dt><dd class="num mt-1 text-[17px]">{{ pct(totals.share) }}</dd></div>
                 <div><dt class="text-xs text-secondary">Cash variance</dt><dd class="mt-1"><VarianceChip :value="totals.cashDiff" size="md" /></dd></div>
                 <div><dt class="text-xs text-secondary">Short shifts</dt><dd class="num mt-1 text-[17px]">{{ totals.short }}</dd></div>
@@ -74,7 +73,7 @@ const totals = computed(() => {
 
               <div class="mt-6 overflow-hidden rounded-2xl border border-line bg-card">
                 <div class="grid grid-cols-[1fr_auto_auto_20px] gap-3 border-b border-line px-4 py-2.5 text-xs text-muted sm:grid-cols-[1fr_110px_100px_100px_20px]">
-                  <span>Shift</span><span class="hidden text-right sm:block">Net sales</span><span class="text-right">Cash</span><span class="text-right">Card</span><span />
+                  <span>Shift</span><span class="hidden text-right sm:block">Sales</span><span class="text-right">Card machines</span><span class="text-right">Cash var.</span><span />
                 </div>
                 <ul class="divide-y divide-line">
                   <li v-for="s in detail.submissions" :key="s.id">
@@ -88,8 +87,8 @@ const totals = computed(() => {
                         </span>
                       </span>
                       <span class="num hidden text-right text-sm text-secondary sm:block">{{ money(s.net) }}</span>
+                      <span class="num text-right text-sm text-secondary">{{ money(s.terminal) }}</span>
                       <span class="text-right"><VarianceChip :value="s.cashDiff" /></span>
-                      <span class="text-right"><VarianceChip :value="s.cardDiff" /></span>
                       <ChevronDown :class="cn('size-4 text-muted transition-transform duration-200', expanded === s.id && 'rotate-180')" :stroke-width="1.5" />
                     </button>
                     <div v-if="expanded === s.id" class="grid gap-5 border-t border-line bg-background/60 px-4 py-5 sm:grid-cols-[1fr_1fr]">

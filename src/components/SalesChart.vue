@@ -6,7 +6,7 @@ import { useElementSize } from "@vueuse/core";
 import { settings } from "@/lib/api";
 import { money, signed } from "@/lib/format";
 
-export interface ChartItem { key: string; label: string; sub?: string; net: number; cash: number; card: number; other: number; cashDiff: number }
+export interface ChartItem { key: string; label: string; sub?: string; net: number; cash: number; card: number; cashDiff: number }
 const props = defineProps<{ items: ChartItem[] }>();
 
 const el = ref<HTMLDivElement>();
@@ -15,7 +15,7 @@ const H = 300, VAR_H = 56, PAD_L = 44, PAD_B = 22, GAP_AXIS = 10;
 const topH = H - VAR_H - PAD_B - GAP_AXIS;
 
 const max = computed(() => {
-  const m = Math.max(1, ...props.items.map((d) => d.cash + d.card + d.other));
+  const m = Math.max(1, ...props.items.map((d) => Math.max(d.net, d.cash + d.card)));
   const step = 10 ** Math.floor(Math.log10(m));
   return Math.ceil(m / step / 2) * step * 2 || 1;
 });
@@ -46,7 +46,6 @@ function onMove(e: PointerEvent) {
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-secondary">
       <span class="flex items-center gap-1.5"><span class="size-2 rounded-[3px] bg-accent" />Cash</span>
       <span class="flex items-center gap-1.5"><span class="size-2 rounded-[3px] bg-[#cdc2b2]" />Card machines</span>
-      <span class="flex items-center gap-1.5"><span class="size-2 rounded-[3px] bg-[#e7dfd2]" />Apps and delivery</span>
       <span class="flex items-center gap-1.5 sm:ml-auto"><span class="h-2 w-0.5 bg-negative" />Cash variance, below the line</span>
     </div>
 
@@ -65,7 +64,6 @@ function onMove(e: PointerEvent) {
           <!-- stacked: cash at the base so its trend reads clearly -->
           <rect :x="PAD_L + i * slot + (slot - barW) / 2" :width="barW" :y="y(d.cash)" :height="Math.max(0, topH - y(d.cash))" rx="3" fill="var(--accent)" />
           <rect :x="PAD_L + i * slot + (slot - barW) / 2" :width="barW" :y="y(d.cash + d.card)" :height="Math.max(0, y(d.cash) - y(d.cash + d.card) - 1.5)" rx="3" fill="#cdc2b2" />
-          <rect :x="PAD_L + i * slot + (slot - barW) / 2" :width="barW" :y="y(d.cash + d.card + d.other)" :height="Math.max(0, y(d.cash + d.card) - y(d.cash + d.card + d.other) - 1.5)" rx="3" fill="#e7dfd2" />
           <!-- variance lane -->
           <rect
             :x="PAD_L + i * slot + slot / 2 - 1.5" width="3" rx="1.5"
@@ -83,10 +81,9 @@ function onMove(e: PointerEvent) {
         :style="{ left: `${Math.min(Math.max(0, PAD_L + hover * slot + slot / 2 - 104), width - 208)}px` }">
         <div class="font-medium">{{ active.sub ?? active.label }}</div>
         <dl class="num mt-2 space-y-1">
-          <div class="flex justify-between"><dt class="font-sans text-secondary">Net sales</dt><dd>{{ money(active.net) }}</dd></div>
+          <div class="flex justify-between"><dt class="font-sans text-secondary">Sales</dt><dd>{{ money(active.net) }}</dd></div>
           <div class="flex justify-between"><dt class="font-sans text-secondary">Cash</dt><dd>{{ money(active.cash) }}</dd></div>
           <div class="flex justify-between"><dt class="font-sans text-secondary">Card machines</dt><dd>{{ money(active.card) }}</dd></div>
-          <div class="flex justify-between"><dt class="font-sans text-secondary">Apps and delivery</dt><dd>{{ money(active.other) }}</dd></div>
           <div class="flex justify-between border-t border-line pt-1"><dt class="font-sans text-secondary">Cash variance</dt>
             <dd :class="Math.abs(active.cashDiff) <= settings.tolerance ? '' : active.cashDiff < 0 ? 'text-negative' : 'text-warning'">{{ signed(active.cashDiff) }}</dd></div>
         </dl>
