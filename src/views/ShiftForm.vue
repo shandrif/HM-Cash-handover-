@@ -60,6 +60,18 @@ function addMachine() {
   const zeros = Object.fromEntries(TERMINAL_FIELDS.map(([k]) => [k, 0])) as Record<(typeof TERMINAL_FIELDS)[number][0], number>;
   input.value.terminals.push({ tid: "", channel: "dineIn", ...zeros });
 }
+// a machine with a TID or any amount asks before it goes; an empty one goes at once
+const confirmRemove = ref<number | null>(null);
+type Machine = ShiftInput["terminals"][number];
+const hasEntries = (t: Machine) => !!t.tid.trim() || TERMINAL_FIELDS.some(([k]) => Number(t[k]) !== 0);
+function askRemove(i: number) {
+  if (hasEntries(input.value.terminals[i])) confirmRemove.value = i;
+  else removeMachine(i);
+}
+function removeMachine(i: number) {
+  input.value.terminals.splice(i, 1);
+  confirmRemove.value = null;
+}
 const needsNote = computed(() => outOfBalance.value && !input.value.notes.trim());
 const late = computed(() => !existing.value && deadline.value > 0 && Date.now() > deadline.value);
 
@@ -179,7 +191,7 @@ const headCls = "flex items-baseline gap-3";
                       class="num h-11 w-full rounded-[10px] border border-line-strong bg-card px-3 outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-muted/60 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]" />
                   </label>
                   <button v-if="input.terminals.length > 1" type="button" class="press grid size-11 place-items-center rounded-[10px] text-muted hover:bg-raised hover:text-negative"
-                    :aria-label="`Remove machine ${i + 1}`" @click="input.terminals.splice(i, 1)">
+                    :aria-label="`Remove machine ${i + 1}`" @click="askRemove(i)">
                     <Trash2 class="size-4" :stroke-width="1.5" />
                   </button>
                 </div>
@@ -190,6 +202,16 @@ const headCls = "flex items-baseline gap-3";
                 </div>
                 <div class="mt-3 flex justify-between text-[13px]">
                   <span class="text-secondary">Machine total</span><span class="num">{{ money(terminalTotal(t)) }}</span>
+                </div>
+                <div v-if="confirmRemove === i" role="alertdialog" :aria-labelledby="`rm-${i}`"
+                  class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-negative-soft px-3 py-2.5">
+                  <p :id="`rm-${i}`" class="text-[13px] text-negative">
+                    This machine has entries{{ terminalTotal(t) ? ` (${money(terminalTotal(t))} SAR)` : "" }}. Delete it?
+                  </p>
+                  <div class="flex gap-2">
+                    <button type="button" class="press h-9 rounded-lg px-3 text-sm text-secondary hover:bg-card" @click="confirmRemove = null">Keep</button>
+                    <button type="button" class="press h-9 rounded-lg bg-negative px-3 text-sm font-medium text-white" @click="removeMachine(i)">Delete machine</button>
+                  </div>
                 </div>
               </div>
             </div>
