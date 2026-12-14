@@ -1,5 +1,5 @@
 // Cash handover reconciliation, per shift.
-//   Sales          = Dine in + Drive thru − their returns   (X report totals morning, Z report full day)
+//   Sales          = Dine in + Drive thru − their returns   (morning: X report; night: Z report − morning)
 //   Card recon     = what the mada machines settled, by card type
 //   Expected cash  = sales − card recon
 //   Cash variance  = counted cash − expected cash
@@ -132,17 +132,29 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
   };
 }
 
-// ---- Night shift = full day − morning ------------------------------------
-// The night form takes full-day figures (POS Z report, machines settled at close,
-// the whole day's cash). The night shift's own share is the difference.
+// ---- Night shift --------------------------------------------------------------
+// The night form takes the Z report (full-day sales), but the machine slips and the cash
+// are the night's own: the morning reconciliation closed the card batch and the morning
+// cash was handed over. So only the sales lines have the morning taken off.
 
 const TOTAL_KEYS = [
   "gross", "returns", "net", "online", "delivery", "app", "terminal", "cash", "expectedCash", "cashDiff",
 ] as const satisfies readonly (keyof ShiftTotals)[];
+const SALES_KEYS = ["gross", "returns", "net", "online", "delivery", "app"] as const;
 
-export function subtractTotals(day: ShiftTotals, morning: ShiftTotals | null): ShiftTotals {
-  if (!morning) return { ...day };
-  return Object.fromEntries(TOTAL_KEYS.map((k) => [k, round(day[k] - morning[k])])) as unknown as ShiftTotals;
+/** The night shift's own figures, from what the night form holds and the morning's handover. */
+export function nightShare(entered: ShiftTotals, morning: ShiftTotals | null): ShiftTotals {
+  const out = { ...entered };
+  if (morning) for (const k of SALES_KEYS) out[k] = round(entered[k] - morning[k]);
+  out.expectedCash = round(out.net - out.terminal);
+  out.cashDiff = round(out.cash - out.expectedCash);
+  return out;
+}
+
+/** The whole day: morning and night shares added up. Its cash variance is the sum of both shifts'. */
+export function addTotals(a: ShiftTotals | null, b: ShiftTotals): ShiftTotals {
+  if (!a) return { ...b };
+  return Object.fromEntries(TOTAL_KEYS.map((k) => [k, round(a[k] + b[k])])) as unknown as ShiftTotals;
 }
 
 // ---- Variance rules (thresholds are set by head office) --------------------

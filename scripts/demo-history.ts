@@ -60,6 +60,7 @@ function shiftInput(r: () => number, size: number, cashier: string, opts: { skim
   return i;
 }
 
+/** Night form: Z report sales (morning + night), with the night's own slips and cash. */
 function addInputs(a: ShiftInput, b: ShiftInput, cashier: string): ShiftInput {
   const out = structuredClone(a);
   for (const ch of ["dineIn", "driveThru", "online"] as const) {
@@ -68,11 +69,9 @@ function addInputs(a: ShiftInput, b: ShiftInput, cashier: string): ShiftInput {
   }
   for (const k of Object.keys(a.delivery) as (keyof ShiftInput["delivery"])[]) out.delivery[k] = round(a.delivery[k] + b.delivery[k]);
   for (const k of Object.keys(a.app) as (keyof ShiftInput["app"])[]) out.app[k] = round(a.app[k] + b.app[k]);
-  out.terminals.forEach((t, n) => {
-    t.mada = round(t.mada + b.terminals[n].mada);
-    t.visa = round(t.visa + b.terminals[n].visa);
-  });
-  out.cash = round(a.cash + b.cash);
+  // the night's slips and cash are its own: the morning reconciled and handed over
+  out.terminals = structuredClone(b.terminals);
+  out.cash = b.cash;
   out.cashier = cashier;
   return out;
 }

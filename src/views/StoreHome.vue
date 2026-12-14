@@ -89,16 +89,20 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
               <component :is="slot.shift === 'morning' ? Sun : Moon" class="size-[18px] text-secondary" :stroke-width="1.5" />
               {{ SHIFT_LABEL[slot.shift] }} shift
             </span>
-            <span class="num text-xs text-muted">{{ slot.shift === "night" ? "Full day · " : "" }}Due {{ SHIFT_DUE[slot.shift] }}</span>
+            <span class="num text-xs text-muted">{{ slot.shift === "night" ? "Z report · " : "X report · " }}Due {{ SHIFT_DUE[slot.shift] }}</span>
           </span>
 
           <template v-if="slot.submission">
             <span class="mt-6 flex items-end justify-between gap-3">
               <span>
-                <span class="block text-[13px] text-secondary">{{ slot.shift === "night" ? "Night share of sales" : "Net sales" }}</span>
+                <span class="block text-[13px] text-secondary">{{ slot.shift === "night" ? "Night sales" : "Sales" }}</span>
                 <span class="num mt-1 block text-[22px] leading-none">{{ money(slot.submission.net) }}</span>
               </span>
               <VarianceChip :value="slot.submission.cashDiff" size="md" label />
+            </span>
+            <span v-if="slot.submission.day" class="mt-3 flex items-center justify-between gap-3 border-t border-dashed border-line pt-3 text-[13px]">
+              <span class="text-secondary">Whole day</span>
+              <VarianceChip :value="slot.submission.day.cashDiff" />
             </span>
           </template>
           <template v-else>

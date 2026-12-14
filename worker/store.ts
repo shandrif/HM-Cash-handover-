@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   APP_PAYMENTS, CHANNELS, COUNTED, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc,
-  round, subtractTotals, type Channel, type Shift, type ShiftInput,
+  nightShare, round, type Channel, type Shift, type ShiftInput,
 } from "../shared/recon";
 import type { ShiftFormData, ShiftSlot, StoreToday } from "../shared/api";
 import { SUM_COLS, summarize, totalsOf, type SubRowDb } from "./data";
@@ -107,13 +107,14 @@ storeRoutes.put("/submission", async (c) => {
     return c.json({ error: "This shift is locked. Ask the area manager to correct it" }, 409);
   }
 
-  // the night form holds the full day; its own share is full day − morning
+  // the night form holds the Z report's full-day sales with the night's own slips and cash;
+  // the row keeps those as entered, and the night's share is worked out again on every read
   const t = computeTotals(input);
   const morning = shift === "night" && rows.morning ? totalsOf(rows.morning) : null;
   if (morning && t.net + 0.005 < morning.net) {
     return c.json({ error: "Full-day sales are lower than the morning's. Enter the full-day figures from the Z report" }, 400);
   }
-  const own = shift === "night" ? subtractTotals(t, morning) : t;
+  const own = shift === "night" ? nightShare(t, morning) : t;
   const s = me.settings;
   if (Math.abs(own.cashDiff) > s.tolerance && !input.notes) {
     return c.json({ error: "Explain the difference in the notes before submitting" }, 400);
@@ -131,7 +132,7 @@ storeRoutes.put("/submission", async (c) => {
          delivery = excluded.delivery, app = excluded.app, terminal = excluded.terminal,
          cash = excluded.cash, expected_cash = excluded.expected_cash, cash_diff = excluded.cash_diff, cashier = excluded.cashier, submitted_by = excluded.submitted_by`,
     ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.net, t.online, t.delivery, t.app, t.terminal,
-      t.cash, t.expectedCash, t.cashDiff, input.cashier, existing?.submitted_at ?? now, me.id, late),
+      t.cash, own.expectedCash, own.cashDiff, input.cashier, existing?.submitted_at ?? now, me.id, late),
     // remember the store's card machines for next time
     c.env.DB.prepare("UPDATE stores SET terminals = ? WHERE id = ?").bind(JSON.stringify(machines), store.id),
   ]);

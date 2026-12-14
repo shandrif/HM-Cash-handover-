@@ -1,7 +1,7 @@
 // Database rows → summaries. Night rows store full-day figures; a night summary is that
 // minus the same day's morning, so every row in an aggregate is one shift's own share.
 import {
-  DEFAULT_SETTINGS, cleanSettings, deadlineUtc, round, shiftFlags, subtractTotals,
+  DEFAULT_SETTINGS, cleanSettings, deadlineUtc, addTotals, nightShare, round, shiftFlags,
   type Channel, type Flag, type Settings, type Shift, type ShiftTotals,
 } from "../shared/recon";
 import type { StoreInfo, SubmissionSummary } from "../shared/api";
@@ -46,7 +46,8 @@ export function summarize(rows: SubRowDb[], settings: Settings): SubmissionSumma
   return rows.map((r) => {
     const own = totalsOf(r);
     const morning = r.shift === "night" ? mornings.get(key(r)) : undefined;
-    const totals = r.shift === "night" ? subtractTotals(own, morning ? totalsOf(morning) : null) : own;
+    const before = morning ? totalsOf(morning) : null;
+    const totals = r.shift === "night" ? nightShare(own, before) : own;
     return {
       ...totals,
       id: r.id,
@@ -57,7 +58,7 @@ export function summarize(rows: SubRowDb[], settings: Settings): SubmissionSumma
       submittedBy: r.cashier,
       late: !!r.late,
       flags: shiftFlags(totals, settings).concat(r.late ? [lateFlag(r.submitted_at, r.business_date, r.shift)] : []),
-      day: r.shift === "night" ? own : null,
+      day: r.shift === "night" ? addTotals(before, totals) : null,
     };
   });
 }

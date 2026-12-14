@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeTotals, emptyInput, deadlineUtc, businessDateNow, shiftFlags, subtractTotals, cleanSettings, DEFAULT_SETTINGS } from "./recon.ts";
+import { computeTotals, emptyInput, deadlineUtc, businessDateNow, shiftFlags, nightShare, addTotals, cleanSettings, DEFAULT_SETTINGS } from "./recon.ts";
 
 function day(gross: [number, number, number], applePay: number, wallet: number, cash: number,
              dine: Partial<Record<string, number>>, drive: Partial<Record<string, number>>) {
@@ -48,14 +48,25 @@ test("deadlines in Riyadh time", () => {
   assert.equal(businessDateNow(Date.parse("2026-12-14T04:00:00Z")), "2026-12-14"); // 07:00 Riyadh
 });
 
-test("night = full day − morning", () => {
-  const morning = day([1800, 5000, 120], 100, 10, 1000, { mada: 1500 }, { mada: 3500 });
-  const full = day([4568, 12420, 331], 297, 34, 2540, { mada: 3100, visa: 671 }, { gcc: 45, master: 172, mada: 9064, visa: 1396.5 });
-  const night = subtractTotals(full, morning);
-  assert.equal(night.net, round2(full.net - morning.net));
-  assert.equal(night.cashDiff, round2(full.cashDiff - morning.cashDiff));
-  assert.equal(night.expectedCash, round2(full.expectedCash - morning.expectedCash));
-  assert.deepEqual(subtractTotals(full, null), full);
+test("night: Z report less the morning, with the night's own slips and cash; day adds both", () => {
+  const shift = (dine: number, drive: number, ret: number, slips: number, cash: number) => {
+    const i = emptyInput([{ tid: "1", channel: "dineIn" }]);
+    i.sales.dineIn.gross = dine; i.sales.driveThru.gross = drive; i.sales.driveThru.returns = ret;
+    i.terminals[0].mada = slips; i.cash = cash;
+    return computeTotals(i);
+  };
+  const morning = shift(1499, 8464.4, 14, 7985.4, 1966); // X report; expected 1,964, counted +2
+  const entered = shift(9000, 16000, 0, 11000, 4040.6); // Z report 25,000; night slips and night cash
+  const night = nightShare(entered, morning);
+  assert.equal(night.net, 15050.6); // 25,000 − 9,949.40
+  assert.equal(night.terminal, 11000);
+  assert.equal(night.expectedCash, 4050.6);
+  assert.equal(night.cashDiff, -10);
+  const whole = addTotals(morning, night);
+  assert.equal(whole.net, 25000);
+  assert.equal(whole.terminal, 18985.4);
+  assert.equal(whole.cashDiff, -8); // morning +2, night −10
+  assert.equal(nightShare(entered, null).net, 25000); // no morning yet: the night carries the day
 });
 
 test("thresholds come from settings", () => {

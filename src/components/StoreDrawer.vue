@@ -5,7 +5,7 @@ import { ChevronDown, X } from "lucide-vue-next";
 import type { StoreDetail, SubmissionDetail } from "@shared/api";
 import { TERMINAL_FIELDS, CHANNEL_LABEL, computeTotals, terminalTotal } from "@shared/recon";
 import { api } from "@/lib/api";
-import { dayLabel, money, pct, rangeLabel, SHIFT_LABEL, timeOf } from "@/lib/format";
+import { dayLabel, money, pct, rangeLabel, SHIFT_LABEL, signed, timeOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import Receipt from "./Receipt.vue";
 import VarianceChip from "./VarianceChip.vue";
@@ -85,6 +85,7 @@ const totals = computed(() => {
                           <span v-for="f in s.flags" :key="f.kind" :class="cn('size-1.5 rounded-full', f.severity === 'high' ? 'bg-negative' : 'bg-warning')" :title="f.label" />
                           <span class="truncate">{{ s.flags.length ? s.flags.map((f) => f.label).join(", ") : `${s.submittedBy}, ${timeOf(s.submittedAt)}` }}</span>
                         </span>
+                        <span v-if="s.day" class="num mt-0.5 block text-xs text-secondary">Whole day {{ signed(s.day.cashDiff) }}</span>
                       </span>
                       <span class="num hidden text-right text-sm text-secondary sm:block">{{ money(s.net) }}</span>
                       <span class="num text-right text-sm text-secondary">{{ money(s.terminal) }}</span>
@@ -98,7 +99,7 @@ const totals = computed(() => {
                           :day="subs[s.id].day" :morning="subs[s.id].morningInput ? computeTotals(subs[s.id].morningInput!) : null" />
                         <div class="num space-y-4 text-[13px]">
                           <div>
-                            <div class="mb-1.5 font-sans text-xs text-muted">{{ s.shift === "night" ? "Full-day sales by channel" : "Sales by channel" }}</div>
+                            <div class="mb-1.5 font-sans text-xs text-muted">{{ s.shift === "night" ? "Z report, full day, by channel" : "X report by channel" }}</div>
                             <div v-for="(v, ch) in subs[s.id].input.sales" :key="ch" class="flex justify-between py-0.5">
                               <span class="font-sans text-secondary">{{ CHANNEL_LABEL[ch] }}</span>
                               <span>{{ money(v.gross - v.returns) }}<span v-if="v.returns" class="text-muted"> ({{ money(v.returns) }} ret.)</span></span>

@@ -12,21 +12,23 @@ Live prototype: https://hm-cash-handover.magictales64.workers.dev
 
 ## The math
 
-Morning figures come from the **X report** (the till isn't closed). Night figures come from the
-**Z report** printed at closing, which covers the full day.
+Morning figures come from the **X report** (the till isn't closed). At closing the night enters the
+**Z report**, which covers the full day's sales. The morning reconciles its card machines (which closes
+the batch) and hands its cash over, so the night's slips and cash count are the night's own.
 
 ```
-Sales          = Dine in + Drive thru − their returns   (Total Sale / Total Return per terminal)
-Card machines  = mada machine reconciliation slips, by card type (SPAN/mada, Visa, Mastercard, GCCNET, other)
-Expected cash  = Sales − Card machines
-Cash variance  = counted cash − expected cash
-Night share    = full day − morning, for every figure above
+Morning sales         = Dine in + Drive thru − their returns          (X report)
+Night sales           = Z report (Dine in + Drive thru − returns) − morning sales
+Expected cash         = that shift's sales − that shift's machine slips (SPAN/mada, Visa, Mastercard, GCCNET, other)
+Cash variance         = that shift's counted cash − its expected cash
+Whole day variance    = morning variance + night variance, shown at closing with the split by shift
 ```
 
 Online, the delivery apps and the app payments are recorded with each handover but change no figure.
-Night rows store the full-day figures, and the night share is worked out when the data is read.
-A full day lower than the morning is refused, both in the form and by the API.
-`shared/recon.test.ts` checks the rule against the DSR sheet (1 and 12 Nov 2026) and the 15 Jun X report sample.
+The night row stores what was entered, and the night's share is worked out on every read, so a late
+or corrected morning handover still gives the right night figures.
+A Z report lower than the morning's sales is refused, both in the form and by the API.
+`shared/recon.test.ts` checks the rule against the DSR sheet, the 15 Jun X report sample and a full day.
 
 ## What gets flagged
 

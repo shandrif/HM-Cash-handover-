@@ -21,6 +21,10 @@ const props = defineProps<{
 
 const cashState = computed(() =>
   Math.abs(props.totals.cashDiff) <= settings.value.tolerance ? "ok" : props.totals.cashDiff < 0 ? "short" : "over");
+const dayState = computed(() => {
+  const d = props.day?.cashDiff ?? 0;
+  return Math.abs(d) <= settings.value.tolerance ? "ok" : d < 0 ? "short" : "over";
+});
 const tone = { ok: "text-accent", short: "text-negative", over: "text-warning" } as const;
 const stateText = computed(() => ({
   ok: "Balanced",
@@ -41,9 +45,9 @@ const stateText = computed(() => ({
       </div>
 
       <dl v-if="day" class="num mt-5 space-y-2 rounded-lg bg-background/70 px-3 py-2.5 text-[13px] ring-1 ring-line">
-        <div class="flex justify-between"><dt class="text-secondary">Full-day sales</dt><dd>{{ money(day.net) }}</dd></div>
-        <div class="flex justify-between text-secondary"><dt>− Morning shift</dt><dd>{{ money(morning?.net ?? 0) }}</dd></div>
-        <div v-if="!morning" class="font-sans text-xs text-warning">No morning handover yet, so this is the full day</div>
+        <div class="flex justify-between"><dt class="text-secondary">Z report sales, full day</dt><dd>{{ money(day.net) }}</dd></div>
+        <div class="flex justify-between text-secondary"><dt>− Morning sales</dt><dd>{{ money(morning?.net ?? 0) }}</dd></div>
+        <div v-if="!morning" class="font-sans text-xs text-warning">No morning handover yet, so the night carries the full day's sales</div>
       </dl>
 
       <dl class="num mt-5 space-y-2 text-[13px]">
@@ -64,6 +68,15 @@ const stateText = computed(() => ({
         </div>
         <div class="mt-1 text-right text-xs text-muted">Within ±{{ settings.tolerance }} SAR counts as balanced</div>
       </div>
+
+      <!-- closing: the whole day's result, split by the shift it comes from -->
+      <dl v-if="day" class="num mt-4 space-y-2 rounded-lg bg-background/70 px-3 py-2.5 text-[13px] ring-1 ring-line">
+        <div class="flex justify-between text-secondary"><dt>Morning cash variance</dt><dd>{{ morning ? signed(morning.cashDiff) : "not submitted" }}</dd></div>
+        <div class="flex justify-between text-secondary"><dt>Night cash variance</dt><dd>{{ signed(totals.cashDiff) }}</dd></div>
+        <div :class="cn('flex justify-between border-t border-dashed border-line-strong pt-2 font-medium', tone[dayState])">
+          <dt class="font-sans">Whole day {{ dayState === "ok" ? "balanced" : dayState }}</dt><dd>{{ signed(day.cashDiff) }}</dd>
+        </div>
+      </dl>
 
       <dl class="num mt-4 space-y-2 border-t border-dashed border-line-strong pt-4 text-[13px]">
         <div class="font-sans text-xs text-muted">For the record</div>
