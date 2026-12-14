@@ -2,6 +2,7 @@
 import { watch } from "vue";
 import { useRouter } from "vue-router";
 import { me, meLoaded } from "./lib/api";
+import BackgroundGrid from "./components/BackgroundGrid.vue";
 
 const router = useRouter();
 // a 401 anywhere clears `me`; send the person back to sign in
@@ -9,11 +10,14 @@ watch(me, (v) => { if (meLoaded.value && !v && router.currentRoute.value.path !=
 </script>
 
 <template>
-  <RouterView v-slot="{ Component }">
-    <Transition name="page" mode="out-in">
-      <component :is="Component" />
-    </Transition>
-  </RouterView>
+  <BackgroundGrid />
+  <div class="relative z-10">
+    <RouterView v-slot="{ Component }">
+      <Transition name="page" mode="out-in">
+        <component :is="Component" />
+      </Transition>
+    </RouterView>
+  </div>
 </template>
 
 <style>
