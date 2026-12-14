@@ -77,7 +77,7 @@ async function submit() {
     <section class="flex flex-col px-6 py-8 sm:px-12">
       <div class="lg:hidden"><Logo /></div>
       <div class="flex flex-1 items-center justify-center">
-        <BlurReveal :delay="0" :duration="0.5" blur="6px" :y-offset="8" class="w-full max-w-sm py-12">
+        <BlurReveal :delay="0" :duration="0.5" blur="6px" :y-offset="0" class="w-full max-w-sm py-12">
           <form class="relative rounded-2xl border border-line bg-card p-6 shadow-[0_1px_2px_rgba(31,27,22,0.05),0_16px_40px_-20px_rgba(31,27,22,0.22)] sm:p-8" @submit.prevent="submit">
             <BorderBeam :size="140" :duration="9" :border-width="1.5" color-from="#23715f" color-to="#d4b38b" />
             <h1 class="text-[26px] leading-tight font-medium tracking-[-0.02em]">Sign in</h1>

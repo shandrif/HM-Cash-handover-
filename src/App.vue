@@ -19,6 +19,6 @@ watch(me, (v) => { if (meLoaded.value && !v && router.currentRoute.value.path !=
 <style>
 .page-enter-active { transition: opacity 260ms var(--ease), transform 260ms var(--ease); }
 .page-leave-active { transition: opacity 120ms var(--ease); }
-.page-enter-from { opacity: 0; transform: translateY(6px); }
+.page-enter-from { opacity: 0; transform: translateY(-6px); }
 .page-leave-to { opacity: 0; }
 </style>
