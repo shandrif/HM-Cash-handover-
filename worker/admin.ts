@@ -39,11 +39,15 @@ adminRoutes.get("/overview", async (c) => {
   const prevFrom = addDays(from, -days.length);
   const lookback = addDays(from, -Math.max(14, days.length));
 
-  const [storesRes, subsRes, demoRow] = await Promise.all([
+  const [storesRes, subsRes, demoRow, firstRow] = await Promise.all([
     c.env.DB.prepare(`SELECT ${STORE_COLS} FROM stores WHERE active = 1 ORDER BY name`).all<StoreRowDb>(),
     c.env.DB.prepare(`SELECT ${SUM_COLS} FROM submissions s WHERE s.business_date BETWEEN ? AND ?`).bind(lookback, to).all<SubRowDb>(),
     c.env.DB.prepare("SELECT value FROM settings WHERE key = 'demo'").first<{ value: string }>(),
+    c.env.DB.prepare("SELECT MIN(business_date) AS d FROM submissions").first<{ d: string | null }>(),
   ]);
+  // shifts count as missing only from the first day any store handed over: days before go-live are not gaps
+  const since = firstRow?.d ?? null;
+  const tracked = (date: string) => since !== null && date >= since;
   const allStores = storesRes.results.map(toStore);
 
   // filters by ops structure: region, regional ops manager, area manager, city
@@ -89,7 +93,7 @@ adminRoutes.get("/overview", async (c) => {
 
     const done = new Set(mine.map((s) => `${s.businessDate}|${s.shift}`));
     for (const date of days) for (const shift of SHIFTS) {
-      if (deadlineUtc(date, shift) < now && !done.has(`${date}|${shift}`)) {
+      if (tracked(date) && deadlineUtc(date, shift) < now && !done.has(`${date}|${shift}`)) {
         flags.push(row(date, shift, null, { kind: "missing", severity: "high", label: "Not submitted", detail: `Due ${shift === "morning" ? "14:00" : "02:00"}` }));
       }
     }
@@ -122,7 +126,7 @@ adminRoutes.get("/overview", async (c) => {
     const own = flags.slice(before);
     const today_ = Object.fromEntries(SHIFTS.map((shift) => {
       const s = subs.find((x) => x.businessDate === today && x.shift === shift);
-      return [shift, s ? (s.late ? "late" : "done") : deadlineUtc(today, shift) < now ? "missing" : "pending"];
+      return [shift, s ? (s.late ? "late" : "done") : tracked(today) && deadlineUtc(today, shift) < now ? "missing" : "pending"];
     })) as StoreRow["today"];
 
     return {

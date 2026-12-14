@@ -15,7 +15,7 @@ const H = 300, VAR_H = 56, PAD_L = 44, PAD_B = 22, GAP_AXIS = 10;
 const topH = H - VAR_H - PAD_B - GAP_AXIS;
 
 const max = computed(() => {
-  const m = Math.max(1, ...props.items.map((d) => Math.max(d.net, d.cash + d.card)));
+  const m = Math.max(1000, ...props.items.map((d) => Math.max(d.net, d.cash + d.card)));
   const step = 10 ** Math.floor(Math.log10(m));
   return Math.ceil(m / step / 2) * step * 2 || 1;
 });

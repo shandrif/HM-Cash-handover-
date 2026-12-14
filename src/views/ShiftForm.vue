@@ -183,8 +183,10 @@ const headCls = "flex items-baseline gap-3";
                     <Trash2 class="size-4" :stroke-width="1.5" />
                   </button>
                 </div>
-                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                  <MoneyInput v-for="[k, label] in TERMINAL_FIELDS" :key="k" :id="`t${i}-${k}`" v-model="t[k]" :label="label" />
+                <!-- mada carries most of the volume: its own row, then the other brands two or four across -->
+                <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <MoneyInput v-for="([k, label], j) in TERMINAL_FIELDS" :key="k" :id="`t${i}-${k}`" v-model="t[k]" :label="label"
+                    :class="j === 0 ? 'col-span-2 sm:col-span-4' : ''" />
                 </div>
                 <div class="mt-3 flex justify-between text-[13px]">
                   <span class="text-secondary">Machine total</span><span class="num">{{ money(terminalTotal(t)) }}</span>

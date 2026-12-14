@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeTotals, emptyInput, deadlineUtc, businessDateNow, shiftFlags, nightShare, addTotals, cleanSettings, DEFAULT_SETTINGS } from "./recon.ts";
+import { computeTotals, defaultMachines, emptyInput, deadlineUtc, businessDateNow, shiftFlags, nightShare, addTotals, cleanSettings, DEFAULT_SETTINGS } from "./recon.ts";
 
 function day(gross: [number, number, number], applePay: number, wallet: number, cash: number,
              dine: Partial<Record<string, number>>, drive: Partial<Record<string, number>>) {
@@ -96,4 +96,12 @@ test("sample X report, 15 Jun 2026 14:54 (Aqiq)", () => {
   assert.equal(t.expectedCash, 1964);
   assert.equal(t.cashDiff, -6);
   assert.equal(shiftFlags(t, DEFAULT_SETTINGS).length, 0); // inside ±10
+});
+
+test("every form starts with a dine-in and a drive-thru machine", () => {
+  const chan = (l: { channel: string }[]) => l.map((t) => t.channel).join();
+  assert.equal(chan(defaultMachines([])), "dineIn,driveThru");
+  assert.equal(chan(defaultMachines([{ tid: "9", channel: "driveThru" }])), "dineIn,driveThru");
+  assert.equal(chan(defaultMachines([{ tid: "1", channel: "driveThru" }, { tid: "2", channel: "dineIn" }, { tid: "3", channel: "driveThru" }])), "dineIn,driveThru,driveThru");
+  assert.equal(chan(emptyInput([]).terminals), "dineIn,driveThru");
 });

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import AdminHeader from "@/components/AdminHeader.vue";
 import Segmented from "@/components/Segmented.vue";
 import NumberTicker from "@/components/inspira/NumberTicker.vue";
+import BlurReveal from "@/components/inspira/BlurReveal.vue";
 import SalesChart, { type ChartItem } from "@/components/SalesChart.vue";
 import StoreDrawer from "@/components/StoreDrawer.vue";
 import VarianceChip from "@/components/VarianceChip.vue";
@@ -250,7 +251,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
       <p v-if="error" class="mt-6 rounded-xl bg-negative-soft p-4 text-sm text-negative">{{ error }}</p>
 
       <!-- stats -->
-      <section class="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <BlurReveal class="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4" :delay="0.06" :duration="0.5" blur="6px" :y-offset="8">
         <div class="rounded-2xl border border-line bg-card p-4 sm:p-5">
           <div class="text-[13px] text-secondary">Sales</div>
           <div class="mt-3 flex items-baseline gap-1.5"><NumberTicker :value="t?.net ?? 0" :decimal-places="0" class="figure text-[24px] leading-none font-medium sm:text-[30px]" /><span class="num text-xs text-muted">SAR</span></div>
@@ -282,7 +283,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
           </div>
           <div class="mt-3 text-xs text-secondary"><span class="num">{{ shortShifts }}</span> {{ shortShifts === 1 ? "shift" : "shifts" }} short beyond ±{{ settings.tolerance }} SAR</div>
         </div>
-      </section>
+      </BlurReveal>
 
       <!-- chart + review -->
       <section class="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -312,7 +313,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
                 </span>
               </button>
             </li>
-            <li v-if="data && !data.flags.length" class="px-5 py-10 text-center text-sm text-secondary">Every shift balanced in this period</li>
+            <li v-if="data && !data.flags.length" class="px-5 py-10 text-center text-sm text-secondary">{{ t && t.shifts ? "Every shift balanced in this period" : "No handovers yet in this period" }}</li>
           </ul>
           <button v-if="(data?.flags.length ?? 0) > 7" class="border-t border-line px-5 py-3 text-left text-sm text-secondary transition-colors hover:text-foreground" @click="showAllFlags = !showAllFlags">
             {{ showAllFlags ? "Show fewer" : `Show all ${data!.flags.length}` }}

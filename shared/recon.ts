@@ -41,11 +41,11 @@ export const APP_PAYMENTS = [
 ] as const;
 
 export const TERMINAL_FIELDS = [
-  ["mada", "Mada (Span)"],
+  ["mada", "Mada (SPAN)"],
   ["visa", "Visa"],
-  ["master", "Master"],
+  ["master", "Mastercard"],
   ["gcc", "GCCNET"],
-  ["other", "Other (Amex, UnionPay…)"],
+  ["other", "Other cards"],
 ] as const;
 
 export type DeliveryKey = (typeof DELIVERY)[number][0];
@@ -109,10 +109,12 @@ export function computeTotals(i: ShiftInput): ShiftTotals {
   };
 }
 
-const DEFAULT_TERMINALS: { tid: string; channel: Channel }[] = [
-  { tid: "", channel: "dineIn" },
-  { tid: "", channel: "driveThru" },
-];
+/** Every form starts with a dine-in and a drive-thru machine, plus any others the store has used. */
+export function defaultMachines(remembered: { tid: string; channel: Channel }[]): { tid: string; channel: Channel }[] {
+  const list = remembered.filter((t) => (COUNTED as readonly string[]).includes(t.channel)).map((t) => ({ tid: t.tid, channel: t.channel }));
+  for (const channel of COUNTED) if (!list.some((t) => t.channel === channel)) list.push({ tid: "", channel });
+  return list.sort((a, b) => COUNTED.indexOf(a.channel as never) - COUNTED.indexOf(b.channel as never));
+}
 
 export function emptyInput(terminals: { tid: string; channel: Channel }[]): ShiftInput {
   const zeros = <K extends string>(keys: readonly (readonly [K, string])[]) =>
@@ -125,7 +127,7 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
     },
     delivery: zeros(DELIVERY),
     app: zeros(APP_PAYMENTS),
-    terminals: (terminals.length ? terminals : DEFAULT_TERMINALS).map((t) => ({ ...t, ...zeros(TERMINAL_FIELDS) })),
+    terminals: defaultMachines(terminals).map((t) => ({ ...t, ...zeros(TERMINAL_FIELDS) })),
     cash: 0,
     cashier: "",
     notes: "",

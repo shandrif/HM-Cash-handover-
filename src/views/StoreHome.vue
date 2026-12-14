@@ -8,9 +8,12 @@ import { countdown, dayLabel, money, SHIFT_DUE, SHIFT_LABEL, timeOf } from "@/li
 import { cn } from "@/lib/utils";
 import Logo from "@/components/Logo.vue";
 import VarianceChip from "@/components/VarianceChip.vue";
+import BorderBeam from "@/components/inspira/BorderBeam.vue";
 
 const router = useRouter();
 const data = ref<StoreToday | null>(null);
+// the shift to fill in next: the first one still open and not handed over
+const dueNext = computed(() => data.value?.slots.find((s) => !s.submission && s.editable)?.shift ?? null);
 const error = ref("");
 const now = ref(Date.now());
 let timer: ReturnType<typeof setInterval>;
@@ -81,9 +84,11 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
           v-for="(slot, i) in data.slots"
           :key="slot.shift"
           :style="{ animationDelay: `${i * 50}ms` }"
-          class="press group flex animate-in flex-col rounded-2xl border border-line bg-card p-5 text-left fade-in slide-in-from-bottom-2 duration-500 fill-mode-both hover:border-line-strong"
+          :class="cn('press group relative flex animate-in flex-col rounded-2xl border bg-card p-5 text-left fade-in slide-in-from-bottom-2 duration-500 fill-mode-both',
+            dueNext === slot.shift ? 'border-accent/30 hover:border-accent/50' : 'border-line hover:border-line-strong')"
           @click="open(slot)"
         >
+          <BorderBeam v-if="dueNext === slot.shift" :size="120" :duration="8" :border-width="1.5" color-from="#23715f" color-to="#d4b38b" />
           <span class="flex items-center justify-between">
             <span class="flex items-center gap-2.5 font-medium">
               <component :is="slot.shift === 'morning' ? Sun : Moon" class="size-[18px] text-secondary" :stroke-width="1.5" />
