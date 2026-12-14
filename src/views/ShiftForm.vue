@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { ArrowLeft, Check, Loader2, Lock, Plus, Trash2 } from "lucide-vue-next";
 import {
   CHANNEL_LABEL, CHANNEL_TERMINAL, COUNTED, TERMINAL_FIELDS,
@@ -41,8 +41,38 @@ onMounted(async () => {
     editable.value = r.editable;
     deadline.value = r.deadline;
   } catch (e: any) { error.value = e.message; }
+  saved.value = JSON.stringify(input.value);
   loaded.value = true;
 });
+
+// unsaved changes: leaving the form asks to save or discard
+const saved = ref("");
+const dirty = computed(() => loaded.value && editable.value && !done.value && JSON.stringify(input.value) !== saved.value);
+const leaveTo = ref<RouteLocationRaw | null>(null);
+const saveBtn = ref<HTMLButtonElement>();
+let leaving = false;
+onBeforeRouteLeave((to) => {
+  if (leaving || !dirty.value || !me.value) return true; // signed out: let the login redirect through
+  sheetOpen.value = false;
+  leaveTo.value = to.fullPath;
+  nextTick(() => saveBtn.value?.focus());
+  return false;
+});
+function go() {
+  const to = leaveTo.value!;
+  leaveTo.value = null;
+  leaving = true;
+  router.push(to);
+}
+async function saveAndLeave() {
+  const to = leaveTo.value;
+  leaveTo.value = null;
+  if (await submit() && to) { leaving = true; router.push(to); }
+}
+// closing the tab or reloading: the browser shows its own prompt
+const onUnload = (e: BeforeUnloadEvent) => { if (dirty.value) { e.preventDefault(); e.returnValue = ""; } };
+onMounted(() => window.addEventListener("beforeunload", onUnload));
+onBeforeUnmount(() => window.removeEventListener("beforeunload", onUnload));
 
 // the night form takes the Z report's full-day sales, but the night's own slips and cash;
 // the night answers for (Z − morning sales) − night slips, and the day for both shifts together
@@ -78,18 +108,20 @@ const late = computed(() => !existing.value && deadline.value > 0 && Date.now() 
 const title = `${store.code} ${store.name} · ${SHIFT_LABEL[shift]} shift`;
 const subtitle = dayLabel(date, { weekday: "long", day: "numeric", month: "long" });
 
-async function submit() {
+async function submit(): Promise<boolean> {
   error.value = "";
-  if (!input.value.cashier.trim()) { error.value = "Add the name of the person handing over"; focus("cashier"); return; }
-  if (belowMorning.value) { error.value = "Full-day sales are lower than the morning's. Enter the full-day Z report"; focus("gross-dineIn"); return; }
-  if (needsNote.value) { error.value = "Explain the difference in the notes before submitting"; focus("notes"); return; }
+  if (!input.value.cashier.trim()) { error.value = "Add the name of the person handing over"; focus("cashier"); return false; }
+  if (belowMorning.value) { error.value = "Full-day sales are lower than the morning's. Enter the full-day Z report"; focus("gross-dineIn"); return false; }
+  if (needsNote.value) { error.value = "Explain the difference in the notes before submitting"; focus("notes"); return false; }
   busy.value = true;
   try {
     await api("/store/submission", { method: "PUT", json: { date, shift, input: input.value } });
+    saved.value = JSON.stringify(input.value);
     done.value = true;
     sheetOpen.value = false;
     window.scrollTo({ top: 0, behavior: "smooth" });
-  } catch (e: any) { error.value = e.message; }
+    return true;
+  } catch (e: any) { error.value = e.message; return false; }
   finally { busy.value = false; }
 }
 
@@ -307,6 +339,23 @@ const headCls = "flex items-baseline gap-3";
           </div>
         </Transition>
       </Teleport>
+      <Teleport to="body">
+        <Transition name="fade">
+          <div v-if="leaveTo" class="fixed inset-0 z-40 grid place-items-center bg-foreground/30 p-4" @click.self="leaveTo = null" @keydown.esc="leaveTo = null">
+            <div class="w-full max-w-sm rounded-2xl bg-background p-5 shadow-[0_24px_64px_rgba(31,27,22,0.25)]" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-body">
+              <h2 id="leave-title" class="font-medium">Save your changes?</h2>
+              <p id="leave-body" class="mt-1.5 text-[13px] text-secondary">
+                This {{ shiftName.toLowerCase() }} handover has changes that aren't saved. Saving {{ existing ? "updates" : "submits" }} it; discarding loses them.
+              </p>
+              <div class="mt-5 flex flex-col gap-2">
+                <button ref="saveBtn" class="press h-11 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover" @click="saveAndLeave">Save changes</button>
+                <button class="press h-11 rounded-[10px] bg-negative-soft font-medium text-negative" @click="go">Discard changes</button>
+                <button class="press h-11 rounded-[10px] font-medium text-secondary hover:bg-raised" @click="leaveTo = null">Keep editing</button>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </Teleport>
     </template>
   </div>
 </template>
@@ -315,5 +364,7 @@ const headCls = "flex items-baseline gap-3";
 .sheet-enter-active, .sheet-leave-active { transition: opacity 300ms var(--ease-drawer); }
 .sheet-enter-active .sheet-panel, .sheet-leave-active .sheet-panel { transition: transform 360ms var(--ease-drawer); }
 .sheet-enter-from, .sheet-leave-to { opacity: 0; }
+.fade-enter-active, .fade-leave-active { transition: opacity 180ms var(--ease); }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
 .sheet-enter-from .sheet-panel, .sheet-leave-to .sheet-panel { transform: translateY(100%); }
 </style>
