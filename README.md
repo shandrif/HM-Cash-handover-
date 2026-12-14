@@ -24,7 +24,6 @@ Cash variance         = that shift's counted cash − its expected cash
 Whole day variance    = morning variance + night variance, shown at closing with the split by shift
 ```
 
-Online, the delivery apps and the app payments are recorded with each handover but change no figure.
 The night row stores what was entered, and the night's share is worked out on every read, so a late
 or corrected morning handover still gives the right night figures.
 A Z report lower than the morning's sales is refused, both in the form and by the API.

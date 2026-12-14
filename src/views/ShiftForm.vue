@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ArrowLeft, Check, Loader2, Lock, Plus, Trash2 } from "lucide-vue-next";
 import {
-  APP_PAYMENTS, CHANNELS, CHANNEL_LABEL, CHANNEL_TERMINAL, COUNTED, DELIVERY, TERMINAL_FIELDS,
+  CHANNEL_LABEL, CHANNEL_TERMINAL, COUNTED, TERMINAL_FIELDS,
   addTotals, computeTotals, emptyInput, nightShare, shiftFlags, terminalTotal, type Shift, type ShiftInput, type ShiftTotals,
 } from "@shared/recon";
 import type { ShiftFormData, SubmissionSummary } from "@shared/api";
@@ -240,22 +240,6 @@ const headCls = "flex items-baseline gap-3";
             </label>
           </section>
 
-          <!-- 4 · records -->
-          <section :class="sectionCls">
-            <div :class="headCls"><span class="num text-xs text-muted">04</span><h2 class="font-medium">For the record</h2></div>
-            <p class="mt-1 text-[13px] text-secondary">Kept with the handover{{ night ? ", full day from the Z report" : "" }}. These don't change the cash</p>
-            <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <MoneyInput id="gross-online" v-model="input.sales.online.gross" :label="`Online, ${CHANNEL_TERMINAL.online}`" />
-            </div>
-            <h3 class="mt-5 text-sm font-medium">Delivery apps</h3>
-            <div class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <MoneyInput v-for="[k, label] in DELIVERY" :key="k" :id="`del-${k}`" v-model="input.delivery[k]" :label="label" />
-            </div>
-            <h3 class="mt-5 text-sm font-medium">App payments</h3>
-            <div class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <MoneyInput v-for="[k, label] in APP_PAYMENTS" :key="k" :id="`app-${k}`" v-model="input.app[k]" :label="label" />
-            </div>
-          </section>
 
           <p v-if="error" class="rounded-xl bg-negative-soft px-4 py-3 text-sm text-negative lg:hidden" role="alert">{{ error }}</p>
         </fieldset>

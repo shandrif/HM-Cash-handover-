@@ -422,7 +422,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
 
       <p class="mt-6 text-xs text-muted">
         Sales = dine in + drive thru − returns, from the X report (morning) and Z report (full day). Expected cash = sales − card machines.
-        Night shift = full day − morning. Balanced within ±{{ settings.tolerance }} SAR. Online, delivery apps and app payments are records only.
+        Night shift = full day − morning. Balanced within ±{{ settings.tolerance }} SAR.
       </p>
     </main>
 

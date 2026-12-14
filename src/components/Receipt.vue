@@ -78,12 +78,6 @@ const stateText = computed(() => ({
         </div>
       </dl>
 
-      <dl class="num mt-4 space-y-2 border-t border-dashed border-line-strong pt-4 text-[13px]">
-        <div class="font-sans text-xs text-muted">For the record</div>
-        <div class="flex justify-between text-secondary"><dt>Online</dt><dd>{{ money(totals.online) }}</dd></div>
-        <div class="flex justify-between text-secondary"><dt>Delivery apps</dt><dd>{{ money(totals.delivery) }}</dd></div>
-        <div class="flex justify-between text-secondary"><dt>App payments</dt><dd>{{ money(totals.app) }}</dd></div>
-      </dl>
 
       <ul v-if="flags?.length" class="mt-4 space-y-1.5 border-t border-dashed border-line-strong pt-4">
         <li v-for="f in flags" :key="f.kind" class="flex items-start gap-2 text-[13px]">
