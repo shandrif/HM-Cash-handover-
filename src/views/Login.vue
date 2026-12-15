@@ -8,6 +8,7 @@ import Logo from "@/components/Logo.vue";
 import FlickeringGrid from "@/components/inspira/FlickeringGrid.vue";
 import BorderBeam from "@/components/inspira/BorderBeam.vue";
 import BlurReveal from "@/components/inspira/BlurReveal.vue";
+import VariableText from "@/components/inspira/VariableText.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -15,6 +16,11 @@ const username = ref("");
 const password = ref("");
 const error = ref("");
 const busy = ref(false);
+
+// text thickens as the pointer comes near it
+const aside = ref<HTMLElement | null>(null);
+const card = ref<HTMLElement | null>(null);
+const vt = { radius: 200, falloff: "linear" as const, staggerDuration: 0.03, from: "'wght' 300", to: "'wght' 700" };
 
 async function submit() {
   error.value = "";
@@ -34,7 +40,7 @@ async function submit() {
 <template>
   <main class="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)]">
     <!-- left: what the app is for, with the slip the shift form produces -->
-    <aside class="relative hidden overflow-hidden bg-sunken lg:flex lg:flex-col">
+    <aside ref="aside" class="relative hidden overflow-hidden bg-sunken lg:flex lg:flex-col">
       <FlickeringGrid class="absolute inset-0 [mask-image:radial-gradient(70%_60%_at_45%_55%,white,transparent)]"
         :square-size="3" :grid-gap="7" color="#23715f" :max-opacity="0.16" :flicker-chance="0.12" />
       <div class="relative z-10 flex flex-1 flex-col px-12 py-10">
@@ -42,7 +48,11 @@ async function submit() {
         <div class="flex flex-1 items-center gap-16">
           <BlurReveal :delay="0.12" :duration="0.6" blur="8px" :y-offset="10" class="max-w-sm">
             <p class="text-sm text-secondary">Half Million stores</p>
-            <h2 class="mt-2 text-[40px] leading-[1.08] font-medium tracking-[-0.025em]">Every shift's cash,<br />counted and accounted</h2>
+            <h2 class="mt-2 text-[36px] leading-[1.1] tracking-[-0.025em] whitespace-nowrap">
+              <VariableText v-for="line in ['Every shift\'s cash,', 'counted and accounted']" :key="line" :label="line" class="block"
+                :container-ref="aside" :radius="vt.radius" :falloff="vt.falloff" :stagger-duration="vt.staggerDuration"
+                :from-font-variation-settings="vt.from" :to-font-variation-settings="vt.to" />
+            </h2>
             <p class="mt-4 text-secondary">X report by 14:00, Z report by 02:00. The card slips and the drawer are checked against sales as they're entered</p>
           </BlurReveal>
 
@@ -78,9 +88,12 @@ async function submit() {
       <div class="lg:hidden"><Logo /></div>
       <div class="flex flex-1 items-center justify-center">
         <BlurReveal :delay="0" :duration="0.5" blur="6px" :y-offset="0" class="w-full max-w-sm py-12">
-          <form class="relative rounded-2xl border border-line bg-card p-6 shadow-[0_1px_2px_rgba(31,27,22,0.05),0_16px_40px_-20px_rgba(31,27,22,0.22)] sm:p-8" @submit.prevent="submit">
+          <form ref="card" class="relative rounded-2xl border border-line bg-card p-6 shadow-[0_1px_2px_rgba(31,27,22,0.05),0_16px_40px_-20px_rgba(31,27,22,0.22)] sm:p-8" @submit.prevent="submit">
             <BorderBeam :size="140" :duration="9" :border-width="1.5" color-from="#23715f" color-to="#d4b38b" />
-            <h1 class="text-[26px] leading-tight font-medium tracking-[-0.02em]">Sign in</h1>
+            <h1 class="text-[26px] leading-tight tracking-[-0.02em]">
+              <VariableText label="Sign in" :container-ref="card" :radius="vt.radius" :falloff="vt.falloff" :stagger-duration="vt.staggerDuration"
+                :from-font-variation-settings="vt.from" :to-font-variation-settings="vt.to" />
+            </h1>
             <p class="mt-1.5 text-sm text-secondary">Cash handover for your store</p>
 
             <label class="mt-7 flex flex-col gap-1.5">
