@@ -235,12 +235,12 @@ const headCls = "flex items-baseline gap-3";
           <span class="mt-1.5 block font-medium text-foreground">Submit the morning handover at a time that suits you. The time you submit is recorded</span>
         </p>
         <p v-if="!editable && loaded" class="mt-3 flex items-center gap-2 text-sm text-secondary">
-          <Lock class="size-4" :stroke-width="1.5" /> Locked after the deadline. Ask the area manager to correct it
+          <Lock class="size-4" :stroke-width="1.5" /> This date can't be entered
         </p>
         <p v-else-if="late" class="mt-3 text-sm text-warning">The deadline has passed. This shift will be marked late</p>
         <div v-else-if="existing && !resubmitting" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm ring-1 ring-line">
           <p class="font-medium">Submitted at {{ timeOf(existing.submittedAt) }}{{ existing.version > 1 ? ` · handover ${existing.version} for this shift` : "" }}. This handover is final</p>
-          <p class="mt-1 text-secondary">Found a mistake? Submit the shift again as a new handover until 02:00{{ night ? ` (${countdown(deadline - Date.now())} left)` : "" }}. The handover already submitted stays on record unchanged</p>
+          <p class="mt-1 text-secondary">Found a mistake? Submit the shift again as a new handover. The handover already submitted stays on record unchanged</p>
           <button type="button" class="press mt-3 h-10 rounded-[10px] border border-line-strong bg-card px-4 text-sm font-medium hover:bg-raised" @click="startResubmit">Submit again as a new handover</button>
         </div>
         <p v-else-if="existing" class="mt-3 max-w-2xl rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
@@ -292,13 +292,9 @@ const headCls = "flex items-baseline gap-3";
             <p class="mt-1 text-[13px] text-secondary">{{ night ? "Each machine's reconciliation slip at closing. It covers the night only, since the morning reconciliation" : "Each machine's reconciliation slip" }}: SPAN is mada, then Visa, Mastercard and GCCNET totals</p>
             <div class="mt-4 space-y-3">
               <div v-for="(t, i) in input.terminals" :id="`machine-${i}`" :key="i"
-                :class="cn('rounded-xl p-3 ring-1 sm:p-4', t.onlinePos ? 'bg-accent-soft/40 ring-accent/25' : 'bg-background/60 ring-line')">
-                <div v-if="t.onlinePos" class="mb-3">
-                  <div class="text-sm font-medium">Dine in · online POS orders</div>
-                  <div class="text-xs text-secondary">The mada machine that took the online POS's manual card payments. Enter its reconciliation slip</div>
-                </div>
+                 class="rounded-xl bg-background/60 p-3 ring-1 ring-line sm:p-4">
                 <div class="flex flex-wrap items-end gap-3">
-                  <label v-if="!t.onlinePos" class="flex flex-col gap-1.5">
+                  <label class="flex flex-col gap-1.5">
                     <span class="text-[13px] text-secondary">Counter</span>
                     <select v-model="t.channel" class="h-11 rounded-[10px] border border-line-strong bg-card px-3 text-[15px] outline-none focus:border-accent">
                       <option v-for="ch in COUNTED" :key="ch" :value="ch">{{ CHANNEL_LABEL[ch] }}</option>
@@ -309,7 +305,7 @@ const headCls = "flex items-baseline gap-3";
                     <input :id="`tid-${i}`" v-model="t.tid" inputmode="numeric" maxlength="20" placeholder="From the slip"
                       class="num h-11 w-full rounded-[10px] border border-line-strong bg-card px-3 outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-muted/60 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]" />
                   </label>
-                  <button v-if="input.terminals.length > 1 && !t.onlinePos" type="button" class="press grid size-11 place-items-center rounded-[10px] text-muted hover:bg-raised hover:text-negative"
+                  <button v-if="input.terminals.length > 1" type="button" class="press grid size-11 place-items-center rounded-[10px] text-muted hover:bg-raised hover:text-negative"
                     :aria-label="`Remove machine ${i + 1}`" @click="askRemove(i)">
                     <Trash2 class="size-4" :stroke-width="1.5" />
                   </button>

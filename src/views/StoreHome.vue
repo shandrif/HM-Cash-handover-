@@ -96,7 +96,7 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
               <component :is="slot.shift === 'morning' ? Sun : Moon" class="size-[18px] text-secondary" :stroke-width="1.5" />
               {{ SHIFT_LABEL[slot.shift] }} shift
             </span>
-            <span class="num text-xs text-muted">{{ slot.shift === "night" ? "Z report · " : "X report · " }}{{ SHIFT_DUE[slot.shift] }}</span>
+            <span class="num text-xs text-muted">{{ SHIFT_DUE[slot.shift] }}</span>
           </span>
 
           <template v-if="slot.submission">
@@ -155,13 +155,17 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
             <span class="num text-right text-sm text-secondary">{{ money(d.net) }}</span>
             <span class="flex items-center gap-2 text-xs text-muted sm:justify-end">
               <span class="sm:hidden">Morning</span>
-              <VarianceChip v-if="d.morning" :value="d.morning.cashDiff" />
-              <span v-else class="text-negative">Missing</span>
+              <RouterLink :to="`/shift/${d.date}/morning`" class="press rounded-md px-1 hover:bg-raised" :aria-label="`Open morning of ${dayLabel(d.date)}`">
+                <VarianceChip v-if="d.morning" :value="d.morning.cashDiff" />
+                <span v-else class="text-negative underline underline-offset-2">Missing</span>
+              </RouterLink>
             </span>
             <span class="flex items-center justify-end gap-2 text-xs text-muted">
               <span class="sm:hidden">Night</span>
-              <VarianceChip v-if="d.night" :value="d.night.cashDiff" />
-              <span v-else class="text-negative">Missing</span>
+              <RouterLink :to="`/shift/${d.date}/night`" class="press rounded-md px-1 hover:bg-raised" :aria-label="`Open night of ${dayLabel(d.date)}`">
+                <VarianceChip v-if="d.night" :value="d.night.cashDiff" />
+                <span v-else class="text-negative underline underline-offset-2">Missing</span>
+              </RouterLink>
             </span>
           </li>
         </ul>

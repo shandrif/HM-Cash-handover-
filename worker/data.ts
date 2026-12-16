@@ -39,6 +39,11 @@ export function lateFlag(at: number, date: string, shift: Shift): Flag {
   return { kind: "late", severity: "medium", label: "Submitted late", detail: `${span} after the deadline` };
 }
 
+export const resubmittedFlag = (times: number): Flag => ({
+  kind: "resubmitted", severity: "medium", label: `Entered ${times} times`,
+  detail: "This store entered this day and shift more than once. The newest counts; the earlier ones are kept unchanged",
+});
+
 /** Rows must include the mornings of any nights they contain (query by store and date range). */
 export function summarize(rows: SubRowDb[], settings: Settings): SubmissionSummary[] {
   const key = (r: SubRowDb) => `${r.store_id}|${r.business_date}`;
@@ -60,7 +65,9 @@ export function summarize(rows: SubRowDb[], settings: Settings): SubmissionSumma
       version: r.version ?? 1,
       replacedAt: r.current === 0 ? r.replaced_at : null,
       late: !!r.late && r.shift === "night",
-      flags: shiftFlags(totals, settings).concat(r.late && r.shift === "night" ? [lateFlag(r.submitted_at, r.business_date, r.shift)] : []),
+      flags: shiftFlags(totals, settings)
+        .concat(r.late && r.shift === "night" ? [lateFlag(r.submitted_at, r.business_date, r.shift)] : [])
+        .concat((r.version ?? 1) > 1 ? [resubmittedFlag(r.version)] : []),
       day: r.shift === "night" ? addTotals(before, totals) : null,
     };
   });

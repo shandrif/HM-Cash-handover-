@@ -42,10 +42,11 @@ function cleanInput(raw: any): ShiftInput {
 
 /** A shift can be submitted for today's or yesterday's business date. A submitted handover is final;
  *  until its deadline the shift can be submitted again as a new handover, after that it is locked. */
-function canEdit(date: string, shift: Shift, submitted: boolean, now: number) {
+// No lock by time: a night after 02:00 is only marked late. A submitted handover is never changed;
+// a correction is a new handover. Dates are limited to the last 30 days so a typo can't open a far one.
+function canEdit(date: string, _shift: Shift, _submitted: boolean, now: number) {
   const today = businessDateNow(now);
-  if (date !== today && date !== addDays(today, -1)) return false;
-  return submitted ? now <= deadlineUtc(date, shift) : true;
+  return date <= today && date >= addDays(today, -30);
 }
 
 export const storeRoutes = new Hono<AppEnv>();

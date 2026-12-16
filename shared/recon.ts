@@ -208,7 +208,7 @@ export function cleanSettings(raw: unknown): Settings {
 
 export type Severity = "high" | "medium";
 export interface Flag {
-  kind: "cash_short" | "cash_over" | "cash_share" | "late" | "missing";
+  kind: "cash_short" | "cash_over" | "cash_share" | "late" | "missing" | "resubmitted";
   severity: Severity;
   label: string;
   detail: string;
