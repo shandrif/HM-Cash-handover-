@@ -3,7 +3,7 @@
 Shift cash handover for stores and a variance dashboard for head office. It replaces the
 DSR workbook (one sheet per day plus `Main`) with two forms per store per day:
 
-- **Morning shift**, due 14:00 (Riyadh): enters only the morning's own figures.
+- **Morning shift**, submitted at a time that suits the store (the time is recorded; it closes with the day at 02:00): enters only the morning's own figures.
 - **Night shift**, due 02:00 the next day: enters the **full day**. That means the POS Z report,
   each machine's end-of-day settlement, and all the cash for the day. The night shift's own share
   is the full day minus the morning.
@@ -18,11 +18,18 @@ the batch) and hands its cash over, so the night's slips and cash count are the 
 
 ```
 Morning sales         = Dine in + Drive thru − their returns          (X report)
-Night sales           = Z report (Dine in + Drive thru − returns) − morning sales
+                        + online POS manual card payments, when the online POS was used for dine in
+Night sales           = Z report (same lines, full day) − morning sales
 Expected cash         = that shift's sales − that shift's machine slips (SPAN/mada, Visa, Mastercard, GCCNET, other)
 Cash variance         = that shift's counted cash − its expected cash
 Whole day variance    = morning variance + night variance, shown at closing with the split by shift
 ```
+
+Only the online POS's manual card payments count: they are on the card machine slips, so the
+reconciliation still tallies. The online POS total is kept for reference; online app payments never count.
+
+Staff enter the figures blind: no totals, expected cash or variance are shown until the handover is
+submitted. A count outside the tolerance is only told "doesn't match, add a note", never the amount.
 
 The night row stores what was entered, and the night's share is worked out on every read, so a late
 or corrected morning handover still gives the right night figures.
@@ -37,7 +44,7 @@ Admins set every threshold on the **Thresholds** page, and they are stored in D1
 | --- | --- |
 | Cash short / over | Cash variance beyond the tolerance; high beyond the high level |
 | Cash share dropped | A day's cash share is below a set fraction of the store's 14-day average, and at least a set number of points lower |
-| Submitted late / Not submitted | Against the 14:00 and 02:00 deadlines |
+| Submitted late / Not submitted | Night against 02:00; a morning is only missing if not handed over by closing |
 
 The dashboard can be filtered by region, ROM, area manager and city. Rows can be grouped by store,
 area manager, ROM, city or region, and every column sorts.

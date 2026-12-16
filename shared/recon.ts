@@ -1,9 +1,11 @@
 // Cash handover reconciliation, per shift.
 //   Sales          = Dine in + Drive thru − their returns   (morning: X report; night: Z report − morning)
+//                    + manual card payments taken on the online POS, when it was used for dine-in orders
 //   Card recon     = what the mada machines settled, by card type
 //   Expected cash  = sales − card recon
 //   Cash variance  = counted cash − expected cash
-// Online, delivery apps and app payments are kept as records only: they change no figure.
+// The online POS total is kept for reference only: of it, just the manual card payments count,
+// because those are on the card machine slips. Online app payments never reach the drawer or the slips.
 
 export type Shift = "morning" | "night";
 export const CHANNELS = ["dineIn", "driveThru", "online"] as const;
@@ -62,6 +64,8 @@ export interface ShiftInput {
   delivery: Record<DeliveryKey, number>;
   app: Record<AppKey, number>;
   terminals: TerminalRecon[];
+  /** the online POS (№3) used for dine-in orders: its manual card payments count as sales */
+  onlinePos: { used: boolean; card: number };
   cash: number; // counted cash handed over
   cashier: string;
   notes: string;
@@ -70,8 +74,9 @@ export interface ShiftInput {
 export interface ShiftTotals {
   gross: number; // dine in + drive thru
   returns: number; // dine in + drive thru
-  net: number; // gross − returns: the sales cash and cards have to add up to
-  online: number; // record only
+  onlineCard: number; // manual card payments on the online POS
+  net: number; // gross − returns + onlineCard: the sales cash and cards have to add up to
+  online: number; // online POS total, reference only
   delivery: number; // record only
   app: number; // record only
   terminal: number; // card machines
@@ -91,15 +96,18 @@ export function terminalTotal(t: TerminalRecon) {
 export function computeTotals(i: ShiftInput): ShiftTotals {
   const gross = sum(COUNTED.map((c) => i.sales[c].gross));
   const returns = sum(COUNTED.map((c) => i.sales[c].returns));
-  const net = round(gross - returns);
+  const used = !!i.onlinePos?.used;
+  const onlineCard = used ? round(n(i.onlinePos.card)) : 0;
+  const net = round(gross - returns + onlineCard);
   const terminal = sum(i.terminals.map(terminalTotal));
   const expectedCash = round(net - terminal);
   const cash = round(n(i.cash));
   return {
     gross,
     returns,
+    onlineCard,
     net,
-    online: round(n(i.sales.online.gross)),
+    online: used ? round(n(i.sales.online.gross)) : 0,
     delivery: sum(DELIVERY.map(([k]) => i.delivery[k])),
     app: sum(APP_PAYMENTS.map(([k]) => i.app[k])),
     terminal,
@@ -128,6 +136,7 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
     delivery: zeros(DELIVERY),
     app: zeros(APP_PAYMENTS),
     terminals: defaultMachines(terminals).map((t) => ({ ...t, ...zeros(TERMINAL_FIELDS) })),
+    onlinePos: { used: false, card: 0 },
     cash: 0,
     cashier: "",
     notes: "",
@@ -140,9 +149,9 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
 // cash was handed over. So only the sales lines have the morning taken off.
 
 const TOTAL_KEYS = [
-  "gross", "returns", "net", "online", "delivery", "app", "terminal", "cash", "expectedCash", "cashDiff",
+  "gross", "returns", "onlineCard", "net", "online", "delivery", "app", "terminal", "cash", "expectedCash", "cashDiff",
 ] as const satisfies readonly (keyof ShiftTotals)[];
-const SALES_KEYS = ["gross", "returns", "net", "online", "delivery", "app"] as const;
+const SALES_KEYS = ["gross", "returns", "onlineCard", "net", "online", "delivery", "app"] as const;
 
 /** The night shift's own figures, from what the night form holds and the morning's handover. */
 export function nightShare(entered: ShiftTotals, morning: ShiftTotals | null): ShiftTotals {
@@ -227,12 +236,15 @@ export function shiftFlags(t: ShiftTotals, s: Settings): Flag[] {
 
 const RIYADH_OFFSET_MS = 3 * 3600_000;
 
-/** Morning is due 14:00 on the business date, night is due 02:00 the next day. */
-export function deadlineUtc(businessDate: string, shift: Shift): number {
+/** Night is due 02:00 the next day. The morning has no due time of its own: the store submits
+ *  when it suits them and the time is recorded; it closes with the day, at the same 02:00. */
+export function deadlineUtc(businessDate: string, _shift: Shift): number {
   const [y, m, d] = businessDate.split("-").map(Number);
-  const local = shift === "morning" ? Date.UTC(y, m - 1, d, 14) : Date.UTC(y, m - 1, d + 1, 2);
-  return local - RIYADH_OFFSET_MS;
+  return Date.UTC(y, m - 1, d + 1, 2) - RIYADH_OFFSET_MS;
 }
+
+/** Only the night can be late. */
+export const hasDueTime = (shift: Shift) => shift === "night";
 
 /** Today's business date in Riyadh. Before 06:00 the night shift still belongs to yesterday. */
 export function businessDateNow(now = Date.now()): string {

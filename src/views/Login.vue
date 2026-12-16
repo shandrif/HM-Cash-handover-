@@ -53,7 +53,7 @@ async function submit() {
                 :container-ref="aside" :radius="vt.radius" :falloff="vt.falloff" :stagger-duration="vt.staggerDuration"
                 :from-font-variation-settings="vt.from" :to-font-variation-settings="vt.to" />
             </h2>
-            <p class="mt-4 text-secondary">X report by 14:00, Z report by 02:00. The card slips and the drawer are checked against sales as they're entered</p>
+            <p class="mt-4 text-secondary">X report when it suits the morning, Z report by 02:00. The card slips and the drawer are checked against sales once each handover is submitted</p>
           </BlurReveal>
 
           <div class="hidden w-[320px] shrink-0 rotate-[-2deg] xl:block" aria-hidden="true">

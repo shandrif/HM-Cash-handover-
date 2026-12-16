@@ -27,7 +27,7 @@ export function countdown(ms: number) {
 }
 
 export const SHIFT_LABEL = { morning: "Morning", night: "Night", day: "Whole day" } as const;
-export const SHIFT_DUE = { morning: "14:00", night: "02:00" } as const;
+export const SHIFT_DUE = { morning: "Any time", night: "Due 02:00" } as const;
 
 /** "2 h ago", "Yesterday 14:05", "3 Dec" */
 export function lastSeen(ms: number | null) {

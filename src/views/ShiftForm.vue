@@ -4,15 +4,14 @@ import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "
 import { ArrowLeft, Check, Loader2, Lock, Plus, Trash2 } from "lucide-vue-next";
 import {
   CHANNEL_LABEL, CHANNEL_TERMINAL, COUNTED, TERMINAL_FIELDS,
-  addTotals, computeTotals, emptyInput, nightShare, shiftFlags, terminalTotal, type Shift, type ShiftInput, type ShiftTotals,
+  addTotals, computeTotals, emptyInput, nightShare, shiftFlags, type Shift, type ShiftInput, type ShiftTotals,
 } from "@shared/recon";
 import type { ShiftFormData, SubmissionSummary } from "@shared/api";
 import { api, me, settings } from "@/lib/api";
-import { countdown, dayLabel, money, SHIFT_DUE, SHIFT_LABEL, timeOf } from "@/lib/format";
+import { countdown, dayLabel, SHIFT_DUE, SHIFT_LABEL, timeOf } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import MoneyInput from "@/components/MoneyInput.vue";
 import Receipt from "@/components/Receipt.vue";
-import VarianceChip from "@/components/VarianceChip.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -36,7 +35,9 @@ onMounted(async () => {
   try {
     const r = await api<ShiftFormData>(`/store/submission?date=${date}&shift=${shift}`);
     morning.value = r.morning;
-    if (r.input) input.value = r.input;
+    if (r.input) input.value = { ...r.input, onlinePos: r.input.onlinePos ?? { used: false, card: 0 } };
+    // the Z report carries the morning's online POS payments too: ask the night the same question
+    else if (night && r.morning?.onlineCard) input.value.onlinePos.used = true;
     existing.value = r.summary;
     editable.value = r.editable;
     deadline.value = r.deadline;
@@ -103,7 +104,11 @@ function removeMachine(i: number) {
   confirmRemove.value = null;
 }
 const needsNote = computed(() => outOfBalance.value && !input.value.notes.trim());
-const late = computed(() => !existing.value && deadline.value > 0 && Date.now() > deadline.value);
+const late = computed(() => night && !existing.value && deadline.value > 0 && Date.now() > deadline.value);
+const onlineOver = computed(() => input.value.onlinePos.used && input.value.sales.online.gross > 0
+  && input.value.onlinePos.card > input.value.sales.online.gross + 0.005);
+const onlineBelowMorning = computed(() => night && !!morning.value && input.value.onlinePos.used
+  && input.value.onlinePos.card + 0.005 < morning.value.onlineCard);
 
 const title = `${store.code} ${store.name} · ${SHIFT_LABEL[shift]} shift`;
 const subtitle = dayLabel(date, { weekday: "long", day: "numeric", month: "long" });
@@ -112,7 +117,10 @@ async function submit(): Promise<boolean> {
   error.value = "";
   if (!input.value.cashier.trim()) { error.value = "Add the name of the person handing over"; focus("cashier"); return false; }
   if (belowMorning.value) { error.value = "Full-day sales are lower than the morning's. Enter the full-day Z report"; focus("gross-dineIn"); return false; }
-  if (needsNote.value) { error.value = "Explain the difference in the notes before submitting"; focus("notes"); return false; }
+  if (onlineOver.value) { error.value = "Manual card payments can't be more than the online POS total"; focus("online-card"); return false; }
+  if (onlineBelowMorning.value) { error.value = "Online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report"; focus("online-card"); return false; }
+  // the count is entered blind; only a mismatch beyond the tolerance is mentioned, never the amount
+  if (needsNote.value) { error.value = "The cash count doesn't match. Count the drawer again; if it's right, explain the difference in the notes"; focus("notes"); return false; }
   busy.value = true;
   try {
     await api("/store/submission", { method: "PUT", json: { date, shift, input: input.value } });
@@ -142,7 +150,7 @@ const headCls = "flex items-baseline gap-3";
       <button class="press -ml-2 flex h-9 items-center gap-2 rounded-lg px-2 text-sm text-secondary hover:bg-raised hover:text-foreground" @click="router.push('/')">
         <ArrowLeft class="size-4" :stroke-width="1.5" /> Today
       </button>
-      <span class="num text-xs text-muted">Due {{ SHIFT_DUE[shift] }}</span>
+      <span class="num text-xs text-muted">{{ SHIFT_DUE[shift] }}</span>
     </header>
 
     <!-- submitted -->
@@ -166,18 +174,19 @@ const headCls = "flex items-baseline gap-3";
         <p v-if="night" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
           Sales come from the <span class="font-medium text-foreground">Z report</span> printed at closing, for the full day.
           Card slips and cash are <span class="font-medium text-foreground">the night's only</span>: the morning already reconciled its machines and handed over its cash.
-          {{ morning ? "The morning's sales are taken off" : "The morning's sales will be taken off once it's submitted" }}, and the whole day's result is shown at the end
+          {{ morning ? "The morning's sales are taken off" : "The morning's sales will be taken off once it's submitted" }}, and the whole day's result is shown after you submit
         </p>
         <p v-else class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
           Enter the <span class="font-medium text-foreground">morning so far</span>: print the X report from each POS terminal (it doesn't close the till),
-          each machine's reconciliation slip, and count the drawer
+          each machine's reconciliation slip, and count the drawer.
+          <span class="mt-1.5 block font-medium text-foreground">Submit the morning handover at a time that suits you. The time you submit is recorded</span>
         </p>
         <p v-if="!editable && loaded" class="mt-3 flex items-center gap-2 text-sm text-secondary">
           <Lock class="size-4" :stroke-width="1.5" /> Locked after the deadline. Ask the area manager to correct it
         </p>
         <p v-else-if="late" class="mt-3 text-sm text-warning">The deadline has passed. This shift will be marked late</p>
         <p v-else-if="existing" class="mt-3 text-sm text-secondary">
-          Submitted at {{ timeOf(existing.submittedAt) }}. You can correct it for {{ countdown(deadline - Date.now()) }}
+          Submitted at {{ timeOf(existing.submittedAt) }}. You can correct it until 02:00{{ night ? ` (${countdown(deadline - Date.now())} left)` : "" }}
         </p>
       </section>
 
@@ -195,12 +204,27 @@ const headCls = "flex items-baseline gap-3";
                 <MoneyInput :id="`ret-${ch}`" v-model="input.sales[ch].returns" label="Total return" />
               </div>
             </div>
-            <div class="mt-4 flex justify-between border-t border-line pt-3 text-sm">
-              <span class="text-secondary">{{ scope }} sales, less returns</span><span class="num">{{ money(full.net) }}</span>
-            </div>
-            <div v-if="night && morning" class="mt-1.5 flex justify-between text-[13px]">
-              <span class="text-secondary">Night share after the morning's {{ money(morning.net) }}</span>
-              <span :class="cn('num', belowMorning ? 'text-negative' : '')">{{ money(totals.net) }}</span>
+            <!-- online POS used for dine-in: only its manual card payments count, so the slips still tally -->
+            <div class="mt-5 border-t border-line pt-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <span class="text-sm font-medium">Used the online POS for dine in{{ night ? " today" : "" }}?
+                  <span class="block text-xs font-normal text-muted">{{ CHANNEL_TERMINAL.online }}</span></span>
+                <div class="flex rounded-[10px] bg-raised p-1" role="radiogroup" aria-label="Used the online POS for dine in">
+                  <button v-for="opt in [false, true]" :key="String(opt)" type="button" role="radio" :aria-checked="input.onlinePos.used === opt"
+                    :class="cn('press h-9 min-w-16 rounded-lg px-4 text-sm', input.onlinePos.used === opt ? 'bg-card font-medium shadow-sm ring-1 ring-line' : 'text-secondary')"
+                    @click="input.onlinePos.used = opt">{{ opt ? "Yes" : "No" }}</button>
+                </div>
+              </div>
+              <div v-if="input.onlinePos.used" class="mt-4">
+                <div class="grid grid-cols-2 gap-3">
+                  <MoneyInput id="online-total" v-model="input.sales.online.gross" :label="`Online total sale`" />
+                  <MoneyInput id="online-card" v-model="input.onlinePos.card" label="Manual card payments" />
+                </div>
+                <p class="mt-2 text-[13px] text-secondary">
+                  From the online terminal on the {{ report }}{{ night ? ", full day" : "" }}. Only the manual card payments are counted, because they're on the card machine slips.
+                  Online app payments are not counted
+                </p>
+              </div>
             </div>
           </section>
 
@@ -232,13 +256,10 @@ const headCls = "flex items-baseline gap-3";
                   <MoneyInput v-for="([k, label], j) in TERMINAL_FIELDS" :key="k" :id="`t${i}-${k}`" v-model="t[k]" :label="label"
                     :class="j === 0 ? 'col-span-2 sm:col-span-4' : ''" />
                 </div>
-                <div class="mt-3 flex justify-between text-[13px]">
-                  <span class="text-secondary">Machine total</span><span class="num">{{ money(terminalTotal(t)) }}</span>
-                </div>
                 <div v-if="confirmRemove === i" role="alertdialog" :aria-labelledby="`rm-${i}`"
                   class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-negative-soft px-3 py-2.5">
                   <p :id="`rm-${i}`" class="text-[13px] text-negative">
-                    This machine has entries{{ terminalTotal(t) ? ` (${money(terminalTotal(t))} SAR)` : "" }}. Delete it?
+                    This machine has entries. Delete it?
                   </p>
                   <div class="flex gap-2">
                     <button type="button" class="press h-9 rounded-lg px-3 text-sm text-secondary hover:bg-card" @click="confirmRemove = null">Keep</button>
@@ -250,33 +271,14 @@ const headCls = "flex items-baseline gap-3";
             <button v-if="input.terminals.length < 8" type="button" class="press mt-3 flex h-10 items-center gap-2 rounded-lg px-3 text-sm text-secondary hover:bg-raised hover:text-foreground" @click="addMachine">
               <Plus class="size-4" :stroke-width="1.5" /> Add a machine
             </button>
-            <div class="mt-4 flex justify-between border-t border-line pt-3 text-sm">
-              <span class="text-secondary">{{ shiftName }} card total</span><span class="num">{{ money(full.terminal) }}</span>
-            </div>
           </section>
 
           <!-- 3 · cash -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">03</span><h2 class="font-medium">Cash count and handover</h2></div>
-            <p class="mt-1 text-[13px] text-secondary">{{ night ? "Expected cash is the night's sales (Z report less the morning) minus the night's card slips" : "Expected cash is sales less returns, minus the card machines" }}</p>
+            <p class="mt-1 text-[13px] text-secondary">Count the drawer and enter what's there. The result is worked out when you submit</p>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
               <MoneyInput id="cash" v-model="input.cash" :label="night ? 'Night cash, counted' : 'Counted cash in the drawer'" large />
-              <div class="flex flex-col justify-end rounded-xl bg-background/60 px-4 py-3 ring-1 ring-line">
-                <span class="text-[13px] text-secondary">{{ shiftName }} expected cash</span>
-                <span class="num mt-0.5 text-xl">{{ money(totals.expectedCash) }}</span>
-              </div>
-            </div>
-            <!-- closing: the whole day, and which shift it comes from -->
-            <div v-if="day" class="mt-4 rounded-xl bg-background/60 px-4 py-3 ring-1 ring-line">
-              <div class="flex items-center justify-between gap-3">
-                <span class="text-sm font-medium">Whole day</span>
-                <VarianceChip :value="day.cashDiff" size="md" label />
-              </div>
-              <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-secondary">
-                <span class="flex items-center gap-1.5">Morning
-                  <VarianceChip v-if="morning" :value="morning.cashDiff" /><span v-else class="text-warning">not submitted</span></span>
-                <span class="flex items-center gap-1.5">Night <VarianceChip :value="totals.cashDiff" /></span>
-              </div>
             </div>
             <label class="mt-4 flex flex-col gap-1.5">
               <span class="text-[13px] text-secondary">Handed over by</span>
@@ -286,7 +288,7 @@ const headCls = "flex items-baseline gap-3";
             <label class="mt-4 flex flex-col gap-1.5">
               <span class="flex items-center justify-between text-[13px] text-secondary">
                 Notes
-                <span v-if="outOfBalance" :class="needsNote ? 'text-negative' : 'text-muted'">Required when out of balance</span>
+                <span class="text-muted">Required if the count doesn't match</span>
               </span>
               <textarea id="notes" v-model="input.notes" rows="3" maxlength="500"
                 placeholder="What happened, for example a refund paid in cash"
@@ -300,7 +302,14 @@ const headCls = "flex items-baseline gap-3";
 
         <!-- receipt: sticky on desktop -->
         <aside class="hidden lg:sticky lg:top-6 lg:block">
-          <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" :day="day" :morning="morning" />
+          <template v-if="existing">
+            <p class="mb-2 text-xs text-muted">As submitted at {{ timeOf(existing.submittedAt) }}</p>
+            <Receipt :totals="existing" :title="title" :subtitle="subtitle" :flags="existing.flags" :day="existing.day" :morning="morning" />
+          </template>
+          <div v-else class="rounded-2xl border border-dashed border-line-strong bg-card/60 px-5 py-6 text-sm text-secondary">
+            <div class="font-medium text-foreground">Results after you submit</div>
+            <p class="mt-1">Enter the figures exactly as they are on the {{ report }}, the slips and in the drawer. The cash result is shown once the handover is submitted</p>
+          </div>
           <p v-if="error" class="mt-4 rounded-xl bg-negative-soft px-4 py-3 text-sm text-negative" role="alert">{{ error }}</p>
           <button v-if="editable" :disabled="busy || !loaded"
             class="press mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover disabled:opacity-60"
@@ -314,10 +323,11 @@ const headCls = "flex items-baseline gap-3";
       <!-- mobile: sticky summary bar + receipt sheet -->
       <div class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-card/95 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
         <div class="mx-auto flex max-w-xl items-center gap-3">
-          <button class="press flex min-w-0 flex-1 flex-col items-start rounded-lg py-1 text-left" @click="sheetOpen = true">
-            <span class="text-xs text-secondary">Cash variance · tap for slip</span>
-            <VarianceChip :value="totals.cashDiff" size="md" label class="mt-1" />
+          <button v-if="existing" class="press flex min-w-0 flex-1 flex-col items-start rounded-lg py-1 text-left" @click="sheetOpen = true">
+            <span class="text-xs text-secondary">Submitted {{ timeOf(existing.submittedAt) }}</span>
+            <span class="mt-0.5 text-sm font-medium">View result</span>
           </button>
+          <span v-else class="min-w-0 flex-1 text-xs text-secondary">Results are shown after you submit</span>
           <button v-if="editable" :disabled="busy || !loaded"
             class="press flex h-12 items-center gap-2 rounded-[10px] bg-accent px-5 font-medium text-white disabled:opacity-60"
             @click="submit">
@@ -329,12 +339,13 @@ const headCls = "flex items-baseline gap-3";
 
       <Teleport to="body">
         <Transition name="sheet">
-          <div v-if="sheetOpen" class="fixed inset-0 z-30 flex items-end lg:hidden" @click.self="sheetOpen = false">
+          <div v-if="sheetOpen && existing" class="fixed inset-0 z-30 flex items-end lg:hidden" @click.self="sheetOpen = false">
             <div class="sheet-backdrop absolute inset-0 bg-foreground/30" @click="sheetOpen = false" />
             <div class="sheet-panel relative max-h-[85dvh] w-full overflow-y-auto rounded-t-[20px] bg-background px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
               <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-line-strong" />
-              <Receipt :totals="totals" :title="title" :subtitle="subtitle" :flags="flags" :day="day" :morning="morning" />
-              <button class="press mt-4 h-11 w-full rounded-[10px] bg-raised font-medium" @click="sheetOpen = false">Keep editing</button>
+              <p class="mb-2 text-xs text-muted">As submitted at {{ timeOf(existing.submittedAt) }}</p>
+              <Receipt :totals="existing" :title="title" :subtitle="subtitle" :flags="existing.flags" :day="existing.day" :morning="morning" />
+              <button class="press mt-4 h-11 w-full rounded-[10px] bg-raised font-medium" @click="sheetOpen = false">Close</button>
             </div>
           </div>
         </Transition>

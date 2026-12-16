@@ -33,6 +33,8 @@ function status(slot: ShiftSlot) {
   if (slot.submission) {
     return { tone: slot.submission.late ? "warning" : "done", text: `Submitted ${timeOf(slot.submission.submittedAt)}${slot.submission.late ? " · late" : ""}` };
   }
+  // the morning has no due time: the store hands over when it suits them
+  if (slot.shift === "morning") return { tone: "open", text: "Submit at a time that suits you" };
   const left = slot.deadline - now.value;
   if (left < 0) return { tone: "late", text: `Overdue by ${countdown(-left)}` };
   return { tone: left < 3600_000 ? "soon" : "open", text: `${countdown(left)} left` };
@@ -94,7 +96,7 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
               <component :is="slot.shift === 'morning' ? Sun : Moon" class="size-[18px] text-secondary" :stroke-width="1.5" />
               {{ SHIFT_LABEL[slot.shift] }} shift
             </span>
-            <span class="num text-xs text-muted">{{ slot.shift === "night" ? "Z report · " : "X report · " }}Due {{ SHIFT_DUE[slot.shift] }}</span>
+            <span class="num text-xs text-muted">{{ slot.shift === "night" ? "Z report · " : "X report · " }}{{ SHIFT_DUE[slot.shift] }}</span>
           </span>
 
           <template v-if="slot.submission">

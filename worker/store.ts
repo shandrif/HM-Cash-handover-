@@ -32,6 +32,7 @@ function cleanInput(raw: any): ShiftInput {
       channel: (COUNTED as readonly string[]).includes(t?.channel) ? (t.channel as Channel) : "dineIn",
       ...pick(t, TERMINAL_FIELDS),
     })),
+    onlinePos: { used: raw?.onlinePos?.used === true, card: raw?.onlinePos?.used === true ? num(raw?.onlinePos?.card) : 0 },
     cash: num(raw?.cash),
     cashier: text(raw?.cashier, 60),
     notes: text(raw?.notes, 500),
@@ -114,24 +115,31 @@ storeRoutes.put("/submission", async (c) => {
   if (morning && t.net + 0.005 < morning.net) {
     return c.json({ error: "Full-day sales are lower than the morning's. Enter the full-day figures from the Z report" }, 400);
   }
+  if (t.onlineCard > 0 && t.online > 0 && t.onlineCard > t.online + 0.005) {
+    return c.json({ error: "Manual card payments can't be more than the online POS total" }, 400);
+  }
+  if (morning && t.onlineCard + 0.005 < morning.onlineCard) {
+    return c.json({ error: "The online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report" }, 400);
+  }
   const own = shift === "night" ? nightShare(t, morning) : t;
   const s = me.settings;
   if (Math.abs(own.cashDiff) > s.tolerance && !input.notes) {
     return c.json({ error: "Explain the difference in the notes before submitting" }, 400);
   }
 
-  const late = existing ? existing.late : now > deadlineUtc(date, shift) ? 1 : 0;
+  // only the night has a due time; the morning's submission time is just recorded
+  const late = shift !== "night" ? 0 : existing ? existing.late : now > deadlineUtc(date, shift) ? 1 : 0;
   const machines = input.terminals.filter((x) => x.tid).map((x) => ({ tid: x.tid, channel: x.channel }));
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, net, online, delivery, app, pos_card, terminal, cash,
+      `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, online_card, net, online, delivery, app, pos_card, terminal, cash,
          expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?)
        ON CONFLICT (store_id, business_date, shift) DO UPDATE SET
-         data = excluded.data, gross = excluded.gross, returns = excluded.returns, net = excluded.net, online = excluded.online,
+         data = excluded.data, gross = excluded.gross, returns = excluded.returns, online_card = excluded.online_card, net = excluded.net, online = excluded.online,
          delivery = excluded.delivery, app = excluded.app, terminal = excluded.terminal,
          cash = excluded.cash, expected_cash = excluded.expected_cash, cash_diff = excluded.cash_diff, cashier = excluded.cashier, submitted_by = excluded.submitted_by`,
-    ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.net, t.online, t.delivery, t.app, t.terminal,
+    ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.onlineCard, t.net, t.online, t.delivery, t.app, t.terminal,
       t.cash, own.expectedCash, own.cashDiff, input.cashier, existing?.submitted_at ?? now, me.id, late),
     // remember the store's card machines for next time
     c.env.DB.prepare("UPDATE stores SET terminals = ? WHERE id = ?").bind(JSON.stringify(machines), store.id),

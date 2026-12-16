@@ -14,8 +14,8 @@ function day(gross: [number, number, number], applePay: number, wallet: number, 
 test("matches DSR sheet, 1 Nov 2026", () => {
   const t = day([4568, 12420, 331], 297, 34, 2540, { mada: 3100, visa: 671 },
                 { gcc: 45, master: 172, mada: 9064, visa: 1396.5 });
-  assert.equal(t.net, 16988); // dine in + drive thru; online 331 is a record
-  assert.equal(t.online, 331);
+  assert.equal(t.net, 16988); // dine in + drive thru; the online POS wasn't used for dine in
+  assert.equal(t.online, 0);
   assert.equal(t.terminal, 14448.5); // sheet "Grand Total recon"
   assert.equal(t.expectedCash, 2539.5);
   assert.equal(t.cashDiff, 0.5);
@@ -38,11 +38,36 @@ test("online, delivery apps and app payments change nothing", () => {
   assert.equal(before.expectedCash, 380); // 1000 − 20 − 600
   assert.equal(after.expectedCash, before.expectedCash);
   assert.equal(after.cashDiff, 0);
-  assert.equal(after.online, 500);
+  i.onlinePos.used = true; // the online total alone still changes nothing
+  assert.equal(computeTotals(i).expectedCash, 380);
+  assert.equal(computeTotals(i).online, 500);
 });
 
-test("deadlines in Riyadh time", () => {
-  assert.equal(new Date(deadlineUtc("2026-12-13", "morning")).toISOString(), "2026-12-13T11:00:00.000Z");
+test("online POS used for dine in: only its manual card payments count", () => {
+  const i = emptyInput([{ tid: "1", channel: "dineIn" }]);
+  i.sales.dineIn.gross = 1000; i.terminals[0].mada = 750; i.cash = 400;
+  i.sales.online.gross = 520; // online total on the X report: app payments 370 + manual cards 150
+  i.onlinePos = { used: true, card: 150 }; // the 150 is on the mada slip
+  const t = computeTotals(i);
+  assert.equal(t.onlineCard, 150);
+  assert.equal(t.net, 1150);
+  assert.equal(t.expectedCash, 400); // 1000 + 150 − 750: the slips tally
+  assert.equal(t.cashDiff, 0);
+  i.onlinePos.used = false; // answered "No": the card figure is ignored
+  assert.equal(computeTotals(i).net, 1000);
+});
+
+test("night: online POS manual cards are full day on the Z report, less the morning's", () => {
+  const m = emptyInput([]); m.sales.dineIn.gross = 1000; m.onlinePos = { used: true, card: 100 }; m.cash = 1100;
+  const n = emptyInput([]); n.sales.dineIn.gross = 3000; n.onlinePos = { used: true, card: 250 }; n.cash = 2150;
+  const night = nightShare(computeTotals(n), computeTotals(m));
+  assert.equal(night.onlineCard, 150);
+  assert.equal(night.net, 2150); // (3000 + 250) − (1000 + 100)
+  assert.equal(night.cashDiff, 0);
+});
+
+test("deadlines in Riyadh time: night 02:00; the morning has none and closes with the day", () => {
+  assert.equal(new Date(deadlineUtc("2026-12-13", "morning")).toISOString(), "2026-12-13T23:00:00.000Z");
   assert.equal(new Date(deadlineUtc("2026-12-13", "night")).toISOString(), "2026-12-13T23:00:00.000Z");
   assert.equal(businessDateNow(Date.parse("2026-12-13T22:30:00Z")), "2026-12-13"); // 01:30 Riyadh
   assert.equal(businessDateNow(Date.parse("2026-12-14T04:00:00Z")), "2026-12-14"); // 07:00 Riyadh
@@ -81,7 +106,7 @@ test("thresholds come from settings", () => {
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
 test("sample X report, 15 Jun 2026 14:54 (Aqiq)", () => {
-  // X reports: №1 Main POS sale 1,499; №2 Drive Thru sale 8,464.40, return 14; №3 Online 272 (record)
+  // X reports: №1 Main POS sale 1,499; №2 Drive Thru sale 8,464.40, return 14; №3 Online 272 (not used for dine in)
   // Machine slips: 2 + 1,126 + 98 and 337 + 5,370.40 + 1,052
   const i = emptyInput([{ tid: "107262502155", channel: "dineIn" }, { tid: "107262502252", channel: "driveThru" }]);
   i.sales.dineIn.gross = 1499;

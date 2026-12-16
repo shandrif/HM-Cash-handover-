@@ -94,7 +94,7 @@ adminRoutes.get("/overview", async (c) => {
     const done = new Set(mine.map((s) => `${s.businessDate}|${s.shift}`));
     for (const date of days) for (const shift of SHIFTS) {
       if (tracked(date) && deadlineUtc(date, shift) < now && !done.has(`${date}|${shift}`)) {
-        flags.push(row(date, shift, null, { kind: "missing", severity: "high", label: "Not submitted", detail: `Due ${shift === "morning" ? "14:00" : "02:00"}` }));
+        flags.push(row(date, shift, null, { kind: "missing", severity: "high", label: "Not submitted", detail: shift === "night" ? "Due 02:00" : "Not handed over by closing" }));
       }
     }
 

@@ -19,17 +19,17 @@ export const toStore = (r: StoreRowDb): StoreInfo => ({
 
 export interface SubRowDb {
   id: number; store_id: number; business_date: string; shift: Shift;
-  gross: number; returns: number; net: number; online: number; delivery: number; app: number; terminal: number;
+  gross: number; returns: number; online_card: number; net: number; online: number; delivery: number; app: number; terminal: number;
   cash: number; expected_cash: number; cash_diff: number;
   submitted_at: number; late: number; cashier: string;
 }
 
 /** Columns needed for summaries: no JSON payload, so large ranges stay cheap. */
-export const SUM_COLS = `s.id, s.store_id, s.business_date, s.shift, s.gross, s.returns, s.net, s.online, s.delivery, s.app,
+export const SUM_COLS = `s.id, s.store_id, s.business_date, s.shift, s.gross, s.returns, s.online_card, s.net, s.online, s.delivery, s.app,
   s.terminal, s.cash, s.expected_cash, s.cash_diff, s.submitted_at, s.late, s.cashier`;
 
 export const totalsOf = (r: SubRowDb): ShiftTotals => ({
-  gross: r.gross, returns: r.returns, net: r.net, online: r.online, delivery: r.delivery, app: r.app,
+  gross: r.gross, returns: r.returns, onlineCard: r.online_card ?? 0, net: r.net, online: r.online, delivery: r.delivery, app: r.app,
   terminal: r.terminal, cash: r.cash, expectedCash: r.expected_cash, cashDiff: r.cash_diff,
 });
 
@@ -56,8 +56,8 @@ export function summarize(rows: SubRowDb[], settings: Settings): SubmissionSumma
       shift: r.shift,
       submittedAt: r.submitted_at,
       submittedBy: r.cashier,
-      late: !!r.late,
-      flags: shiftFlags(totals, settings).concat(r.late ? [lateFlag(r.submitted_at, r.business_date, r.shift)] : []),
+      late: !!r.late && r.shift === "night",
+      flags: shiftFlags(totals, settings).concat(r.late && r.shift === "night" ? [lateFlag(r.submitted_at, r.business_date, r.shift)] : []),
       day: r.shift === "night" ? addTotals(before, totals) : null,
     };
   });
