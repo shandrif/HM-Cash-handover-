@@ -37,7 +37,7 @@ onMounted(async () => {
     morning.value = r.morning;
     if (r.input) input.value = { ...r.input, onlinePos: r.input.onlinePos ?? { used: false, card: 0 } };
     // the Z report carries the morning's online POS payments too: ask the night the same question
-    else if (night && r.morning?.onlineCard) input.value.onlinePos.used = true;
+    else if (night && r.morning?.onlineCard) setOnlineUsed(true);
     existing.value = r.summary;
     editable.value = r.editable;
     deadline.value = r.deadline;
@@ -87,6 +87,30 @@ const scope = night ? "Full day" : "Morning";
 const report = night ? "Z report" : "X report";
 const shiftName = night ? "Night" : "Morning";
 
+// online POS used for dine in: its manual card payments went through one more mada machine,
+// whose slip has to be entered so the card side tallies; it counts as dine in
+const remembered = store.terminals.find((t) => t.onlinePos)?.tid ?? "";
+const onlineIdx = computed(() => input.value.terminals.findIndex((t) => t.onlinePos));
+function setOnlineUsed(used: boolean) {
+  const i = onlineIdx.value;
+  if (used) {
+    input.value.onlinePos.used = true;
+    if (i < 0) {
+      const zeros = Object.fromEntries(TERMINAL_FIELDS.map(([k]) => [k, 0])) as Record<(typeof TERMINAL_FIELDS)[number][0], number>;
+      input.value.terminals.push({ tid: remembered, channel: "dineIn", onlinePos: true, ...zeros });
+    }
+    return;
+  }
+  // switching to No takes the machine away; one with entries asks first
+  if (i >= 0 && hasEntries(input.value.terminals[i])) {
+    confirmRemove.value = i;
+    nextTick(() => document.getElementById(`machine-${i}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    return;
+  }
+  if (i >= 0) input.value.terminals.splice(i, 1);
+  input.value.onlinePos.used = false;
+}
+
 function addMachine() {
   const zeros = Object.fromEntries(TERMINAL_FIELDS.map(([k]) => [k, 0])) as Record<(typeof TERMINAL_FIELDS)[number][0], number>;
   input.value.terminals.push({ tid: "", channel: "dineIn", ...zeros });
@@ -100,11 +124,14 @@ function askRemove(i: number) {
   else removeMachine(i);
 }
 function removeMachine(i: number) {
+  if (input.value.terminals[i]?.onlinePos) input.value.onlinePos.used = false;
   input.value.terminals.splice(i, 1);
   confirmRemove.value = null;
 }
 const needsNote = computed(() => outOfBalance.value && !input.value.notes.trim());
 const late = computed(() => night && !existing.value && deadline.value > 0 && Date.now() > deadline.value);
+const onlineSlipMissing = computed(() => input.value.onlinePos.used && input.value.onlinePos.card > 0
+  && !input.value.terminals.some((t) => t.onlinePos && TERMINAL_FIELDS.some(([k]) => Number(t[k]) > 0)));
 const onlineOver = computed(() => input.value.onlinePos.used && input.value.sales.online.gross > 0
   && input.value.onlinePos.card > input.value.sales.online.gross + 0.005);
 const onlineBelowMorning = computed(() => night && !!morning.value && input.value.onlinePos.used
@@ -118,6 +145,7 @@ async function submit(): Promise<boolean> {
   if (!input.value.cashier.trim()) { error.value = "Add the name of the person handing over"; focus("cashier"); return false; }
   if (belowMorning.value) { error.value = "Full-day sales are lower than the morning's. Enter the full-day Z report"; focus("gross-dineIn"); return false; }
   if (onlineOver.value) { error.value = "Manual card payments can't be more than the online POS total"; focus("online-card"); return false; }
+  if (onlineSlipMissing.value) { error.value = "Enter the reconciliation slip of the mada machine used for the online POS orders"; focus(`t${onlineIdx.value}-mada`); return false; }
   if (onlineBelowMorning.value) { error.value = "Online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report"; focus("online-card"); return false; }
   // the count is entered blind; only a mismatch beyond the tolerance is mentioned, never the amount
   if (needsNote.value) { error.value = "The cash count doesn't match. Count the drawer again; if it's right, explain the difference in the notes"; focus("notes"); return false; }
@@ -212,7 +240,7 @@ const headCls = "flex items-baseline gap-3";
                 <div class="flex rounded-[10px] bg-raised p-1" role="radiogroup" aria-label="Used the online POS for dine in">
                   <button v-for="opt in [false, true]" :key="String(opt)" type="button" role="radio" :aria-checked="input.onlinePos.used === opt"
                     :class="cn('press h-9 min-w-16 rounded-lg px-4 text-sm', input.onlinePos.used === opt ? 'bg-card font-medium shadow-sm ring-1 ring-line' : 'text-secondary')"
-                    @click="input.onlinePos.used = opt">{{ opt ? "Yes" : "No" }}</button>
+                    @click="setOnlineUsed(opt)">{{ opt ? "Yes" : "No" }}</button>
                 </div>
               </div>
               <div v-if="input.onlinePos.used" class="mt-4">
@@ -233,9 +261,14 @@ const headCls = "flex items-baseline gap-3";
             <div :class="headCls"><span class="num text-xs text-muted">02</span><h2 class="font-medium">Card machines</h2></div>
             <p class="mt-1 text-[13px] text-secondary">{{ night ? "Each machine's reconciliation slip at closing. It covers the night only, since the morning reconciliation" : "Each machine's reconciliation slip" }}: SPAN is mada, then Visa, Mastercard and GCCNET totals</p>
             <div class="mt-4 space-y-3">
-              <div v-for="(t, i) in input.terminals" :key="i" class="rounded-xl bg-background/60 p-3 ring-1 ring-line sm:p-4">
+              <div v-for="(t, i) in input.terminals" :id="`machine-${i}`" :key="i"
+                :class="cn('rounded-xl p-3 ring-1 sm:p-4', t.onlinePos ? 'bg-accent-soft/40 ring-accent/25' : 'bg-background/60 ring-line')">
+                <div v-if="t.onlinePos" class="mb-3">
+                  <div class="text-sm font-medium">Dine in · online POS orders</div>
+                  <div class="text-xs text-secondary">The mada machine that took the online POS's manual card payments. Enter its reconciliation slip</div>
+                </div>
                 <div class="flex flex-wrap items-end gap-3">
-                  <label class="flex flex-col gap-1.5">
+                  <label v-if="!t.onlinePos" class="flex flex-col gap-1.5">
                     <span class="text-[13px] text-secondary">Counter</span>
                     <select v-model="t.channel" class="h-11 rounded-[10px] border border-line-strong bg-card px-3 text-[15px] outline-none focus:border-accent">
                       <option v-for="ch in COUNTED" :key="ch" :value="ch">{{ CHANNEL_LABEL[ch] }}</option>
@@ -246,7 +279,7 @@ const headCls = "flex items-baseline gap-3";
                     <input :id="`tid-${i}`" v-model="t.tid" inputmode="numeric" maxlength="20" placeholder="From the slip"
                       class="num h-11 w-full rounded-[10px] border border-line-strong bg-card px-3 outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-muted/60 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]" />
                   </label>
-                  <button v-if="input.terminals.length > 1" type="button" class="press grid size-11 place-items-center rounded-[10px] text-muted hover:bg-raised hover:text-negative"
+                  <button v-if="input.terminals.length > 1 && !t.onlinePos" type="button" class="press grid size-11 place-items-center rounded-[10px] text-muted hover:bg-raised hover:text-negative"
                     :aria-label="`Remove machine ${i + 1}`" @click="askRemove(i)">
                     <Trash2 class="size-4" :stroke-width="1.5" />
                   </button>
@@ -259,7 +292,7 @@ const headCls = "flex items-baseline gap-3";
                 <div v-if="confirmRemove === i" role="alertdialog" :aria-labelledby="`rm-${i}`"
                   class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-negative-soft px-3 py-2.5">
                   <p :id="`rm-${i}`" class="text-[13px] text-negative">
-                    This machine has entries. Delete it?
+                    {{ t.onlinePos ? "This machine has entries. Delete it and answer No to the online POS question?" : "This machine has entries. Delete it?" }}
                   </p>
                   <div class="flex gap-2">
                     <button type="button" class="press h-9 rounded-lg px-3 text-sm text-secondary hover:bg-card" @click="confirmRemove = null">Keep</button>

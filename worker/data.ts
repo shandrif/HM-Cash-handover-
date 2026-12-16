@@ -14,7 +14,7 @@ export const STORE_COLS = "id, code, name, city, region, area_manager, rom, term
 
 export const toStore = (r: StoreRowDb): StoreInfo => ({
   id: r.id, code: r.code, name: r.name, city: r.city, region: r.region, areaManager: r.area_manager, rom: r.rom,
-  terminals: JSON.parse(r.terminals) as { tid: string; channel: Channel }[],
+  terminals: JSON.parse(r.terminals) as { tid: string; channel: Channel; onlinePos?: boolean }[],
 });
 
 export interface SubRowDb {

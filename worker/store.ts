@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  APP_PAYMENTS, CHANNELS, COUNTED, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc,
+  APP_PAYMENTS, CHANNELS, COUNTED, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc, terminalTotal,
   nightShare, round, type Channel, type Shift, type ShiftInput,
 } from "../shared/recon";
 import type { ShiftFormData, ShiftSlot, StoreToday } from "../shared/api";
@@ -29,7 +29,8 @@ function cleanInput(raw: any): ShiftInput {
     app: pick(raw?.app, APP_PAYMENTS),
     terminals: terminals.map((t: any) => ({
       tid: text(t?.tid, 20).replace(/[^\w-]/g, ""),
-      channel: (COUNTED as readonly string[]).includes(t?.channel) ? (t.channel as Channel) : "dineIn",
+      channel: t?.onlinePos === true ? "dineIn" : (COUNTED as readonly string[]).includes(t?.channel) ? (t.channel as Channel) : "dineIn",
+      ...(t?.onlinePos === true && raw?.onlinePos?.used === true ? { onlinePos: true } : {}),
       ...pick(t, TERMINAL_FIELDS),
     })),
     onlinePos: { used: raw?.onlinePos?.used === true, card: raw?.onlinePos?.used === true ? num(raw?.onlinePos?.card) : 0 },
@@ -118,6 +119,9 @@ storeRoutes.put("/submission", async (c) => {
   if (t.onlineCard > 0 && t.online > 0 && t.onlineCard > t.online + 0.005) {
     return c.json({ error: "Manual card payments can't be more than the online POS total" }, 400);
   }
+  if (t.onlineCard > 0 && !input.terminals.some((x) => x.onlinePos && terminalTotal(x) > 0)) {
+    return c.json({ error: "Enter the reconciliation slip of the mada machine used for the online POS orders" }, 400);
+  }
   if (morning && t.onlineCard + 0.005 < morning.onlineCard) {
     return c.json({ error: "The online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report" }, 400);
   }
@@ -129,7 +133,7 @@ storeRoutes.put("/submission", async (c) => {
 
   // only the night has a due time; the morning's submission time is just recorded
   const late = shift !== "night" ? 0 : existing ? existing.late : now > deadlineUtc(date, shift) ? 1 : 0;
-  const machines = input.terminals.filter((x) => x.tid).map((x) => ({ tid: x.tid, channel: x.channel }));
+  const machines = input.terminals.filter((x) => x.tid).map((x) => ({ tid: x.tid, channel: x.channel, ...(x.onlinePos ? { onlinePos: true } : {}) }));
   await c.env.DB.batch([
     c.env.DB.prepare(
       `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, online_card, net, online, delivery, app, pos_card, terminal, cash,

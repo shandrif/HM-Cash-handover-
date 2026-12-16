@@ -21,7 +21,7 @@ export interface StoreInfo extends StoreOps {
   id: number;
   code: string;
   name: string;
-  terminals: { tid: string; channel: Channel }[];
+  terminals: { tid: string; channel: Channel; onlinePos?: boolean }[];
 }
 
 /** For the night shift, the totals are the night's own share (full day − morning); `day` holds the full day. */

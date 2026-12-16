@@ -45,12 +45,14 @@ test("online, delivery apps and app payments change nothing", () => {
 
 test("online POS used for dine in: only its manual card payments count", () => {
   const i = emptyInput([{ tid: "1", channel: "dineIn" }]);
-  i.sales.dineIn.gross = 1000; i.terminals[0].mada = 750; i.cash = 400;
+  i.sales.dineIn.gross = 1000; i.terminals[0].mada = 600; i.cash = 400;
   i.sales.online.gross = 520; // online total on the X report: app payments 370 + manual cards 150
-  i.onlinePos = { used: true, card: 150 }; // the 150 is on the mada slip
+  i.onlinePos = { used: true, card: 150 }; // the 150 went through one more mada machine
+  i.terminals.push({ tid: "2", channel: "dineIn", onlinePos: true, mada: 150, visa: 0, master: 0, gcc: 0, other: 0 });
   const t = computeTotals(i);
   assert.equal(t.onlineCard, 150);
   assert.equal(t.net, 1150);
+  assert.equal(t.terminal, 750); // 600 dine in + 150 online POS machine
   assert.equal(t.expectedCash, 400); // 1000 + 150 − 750: the slips tally
   assert.equal(t.cashDiff, 0);
   i.onlinePos.used = false; // answered "No": the card figure is ignored

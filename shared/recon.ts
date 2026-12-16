@@ -57,6 +57,8 @@ export type TerminalKey = (typeof TERMINAL_FIELDS)[number][0];
 export interface TerminalRecon extends Record<TerminalKey, number> {
   tid: string;
   channel: Channel;
+  /** the mada machine that took the online POS's manual card payments; counts as dine in */
+  onlinePos?: boolean;
 }
 
 export interface ShiftInput {
@@ -118,8 +120,8 @@ export function computeTotals(i: ShiftInput): ShiftTotals {
 }
 
 /** Every form starts with a dine-in and a drive-thru machine, plus any others the store has used. */
-export function defaultMachines(remembered: { tid: string; channel: Channel }[]): { tid: string; channel: Channel }[] {
-  const list = remembered.filter((t) => (COUNTED as readonly string[]).includes(t.channel)).map((t) => ({ tid: t.tid, channel: t.channel }));
+export function defaultMachines(remembered: { tid: string; channel: Channel; onlinePos?: boolean }[]): { tid: string; channel: Channel }[] {
+  const list = remembered.filter((t) => !t.onlinePos && (COUNTED as readonly string[]).includes(t.channel)).map((t) => ({ tid: t.tid, channel: t.channel }));
   for (const channel of COUNTED) if (!list.some((t) => t.channel === channel)) list.push({ tid: "", channel });
   return list.sort((a, b) => COUNTED.indexOf(a.channel as never) - COUNTED.indexOf(b.channel as never));
 }
