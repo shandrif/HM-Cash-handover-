@@ -30,6 +30,30 @@ const done = ref(false);
 const sheetOpen = ref(false);
 const morning = ref<ShiftTotals | null>(null);
 const night = shift === "night";
+// a submitted handover is final; to fix a mistake the shift is submitted again as a new handover
+const resubmitting = ref(false);
+const canEnter = computed(() => editable.value && (!existing.value || resubmitting.value));
+function startResubmit() {
+  resubmitting.value = true;
+  sheetOpen.value = false;
+  nextTick(() => document.getElementById("gross-dineIn")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+}
+
+// one last check before anything is sent
+const confirmOpen = ref(false);
+const confirmBtn = ref<HTMLButtonElement>();
+let confirmAnswer: ((ok: boolean) => void) | null = null;
+function askConfirm() {
+  sheetOpen.value = false;
+  confirmOpen.value = true;
+  nextTick(() => confirmBtn.value?.focus());
+  return new Promise<boolean>((resolve) => (confirmAnswer = resolve));
+}
+function answer(ok: boolean) {
+  confirmOpen.value = false;
+  confirmAnswer?.(ok);
+  confirmAnswer = null;
+}
 
 onMounted(async () => {
   try {
@@ -48,7 +72,7 @@ onMounted(async () => {
 
 // unsaved changes: leaving the form asks to save or discard
 const saved = ref("");
-const dirty = computed(() => loaded.value && editable.value && !done.value && JSON.stringify(input.value) !== saved.value);
+const dirty = computed(() => loaded.value && canEnter.value && !done.value && JSON.stringify(input.value) !== saved.value);
 const leaveTo = ref<RouteLocationRaw | null>(null);
 const saveBtn = ref<HTMLButtonElement>();
 let leaving = false;
@@ -149,9 +173,10 @@ async function submit(): Promise<boolean> {
   if (onlineBelowMorning.value) { error.value = "Online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report"; focus("online-card"); return false; }
   // the count is entered blind; only a mismatch beyond the tolerance is mentioned, never the amount
   if (needsNote.value) { error.value = "The cash count doesn't match. Count the drawer again; if it's right, explain the difference in the notes"; focus("notes"); return false; }
+  if (!(await askConfirm())) return false;
   busy.value = true;
   try {
-    await api("/store/submission", { method: "PUT", json: { date, shift, input: input.value } });
+    await api("/store/submission", { method: "PUT", json: { date, shift, input: input.value, resubmit: !!existing.value } });
     saved.value = JSON.stringify(input.value);
     done.value = true;
     sheetOpen.value = false;
@@ -213,13 +238,18 @@ const headCls = "flex items-baseline gap-3";
           <Lock class="size-4" :stroke-width="1.5" /> Locked after the deadline. Ask the area manager to correct it
         </p>
         <p v-else-if="late" class="mt-3 text-sm text-warning">The deadline has passed. This shift will be marked late</p>
-        <p v-else-if="existing" class="mt-3 text-sm text-secondary">
-          Submitted at {{ timeOf(existing.submittedAt) }}. You can correct it until 02:00{{ night ? ` (${countdown(deadline - Date.now())} left)` : "" }}
+        <div v-else-if="existing && !resubmitting" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm ring-1 ring-line">
+          <p class="font-medium">Submitted at {{ timeOf(existing.submittedAt) }}{{ existing.version > 1 ? ` · handover ${existing.version} for this shift` : "" }}. This handover is final</p>
+          <p class="mt-1 text-secondary">Found a mistake? Submit the shift again as a new handover until 02:00{{ night ? ` (${countdown(deadline - Date.now())} left)` : "" }}. The handover already submitted stays on record unchanged</p>
+          <button type="button" class="press mt-3 h-10 rounded-[10px] border border-line-strong bg-card px-4 text-sm font-medium hover:bg-raised" @click="startResubmit">Submit again as a new handover</button>
+        </div>
+        <p v-else-if="existing" class="mt-3 max-w-2xl rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
+          New handover for this shift. Fix the wrong entries and submit; the earlier handover stays on record unchanged
         </p>
       </section>
 
       <div class="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <fieldset :disabled="!editable || !loaded" class="min-w-0 space-y-4">
+        <fieldset :disabled="!canEnter || !loaded" class="min-w-0 space-y-4">
           <!-- 1 · sales -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">01</span><h2 class="font-medium">{{ scope }} sales from the {{ report }}</h2></div>
@@ -344,11 +374,14 @@ const headCls = "flex items-baseline gap-3";
             <p class="mt-1">Enter the figures exactly as they are on the {{ report }}, the slips and in the drawer. The cash result is shown once the handover is submitted</p>
           </div>
           <p v-if="error" class="mt-4 rounded-xl bg-negative-soft px-4 py-3 text-sm text-negative" role="alert">{{ error }}</p>
-          <button v-if="editable" :disabled="busy || !loaded"
+          <button v-if="canEnter" :disabled="busy || !loaded"
             class="press mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover disabled:opacity-60"
             @click="submit">
             <Loader2 v-if="busy" class="size-4 animate-spin" :stroke-width="1.5" />
-            {{ existing ? "Save correction" : "Submit handover" }}
+            {{ existing ? "Submit as a new handover" : "Submit handover" }}
+          </button>
+          <button v-else-if="existing && editable" class="press mt-4 h-12 w-full rounded-[10px] border border-line-strong bg-card font-medium hover:bg-raised" @click="startResubmit">
+            Submit again as a new handover
           </button>
         </aside>
       </div>
@@ -361,11 +394,14 @@ const headCls = "flex items-baseline gap-3";
             <span class="mt-0.5 text-sm font-medium">View result</span>
           </button>
           <span v-else class="min-w-0 flex-1 text-xs text-secondary">Results are shown after you submit</span>
-          <button v-if="editable" :disabled="busy || !loaded"
+          <button v-if="canEnter" :disabled="busy || !loaded"
             class="press flex h-12 items-center gap-2 rounded-[10px] bg-accent px-5 font-medium text-white disabled:opacity-60"
             @click="submit">
             <Loader2 v-if="busy" class="size-4 animate-spin" :stroke-width="1.5" />
-            {{ existing ? "Save" : "Submit" }}
+            Submit
+          </button>
+          <button v-else-if="existing && editable" class="press h-12 rounded-[10px] border border-line-strong bg-card px-4 text-sm font-medium" @click="startResubmit">
+            Submit again
           </button>
         </div>
       </div>
@@ -385,11 +421,29 @@ const headCls = "flex items-baseline gap-3";
       </Teleport>
       <Teleport to="body">
         <Transition name="fade">
+          <div v-if="confirmOpen" class="fixed inset-0 z-50 grid place-items-center bg-foreground/30 p-4" @keydown.esc="answer(false)">
+            <div class="w-full max-w-sm rounded-2xl bg-background p-5 shadow-[0_24px_64px_rgba(31,27,22,0.25)]" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+              <h2 id="confirm-title" class="font-medium">Is everything correct?</h2>
+              <div id="confirm-body" class="mt-2 space-y-2 text-[13px] text-secondary">
+                <p>Check the {{ report }} figures, every card machine slip and the cash count before you submit.</p>
+                <p class="font-medium text-foreground">Once submitted, this handover can't be changed.</p>
+                <p>If you find a mistake later, you'll have to submit this shift again as a new handover. The one you submit now stays on record as it is.</p>
+              </div>
+              <div class="mt-5 flex flex-col gap-2">
+                <button ref="confirmBtn" class="press h-11 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover" @click="answer(true)">Yes, all checked. Submit</button>
+                <button class="press h-11 rounded-[10px] font-medium text-secondary hover:bg-raised" @click="answer(false)">Go back and check</button>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </Teleport>
+      <Teleport to="body">
+        <Transition name="fade">
           <div v-if="leaveTo" class="fixed inset-0 z-40 grid place-items-center bg-foreground/30 p-4" @click.self="leaveTo = null" @keydown.esc="leaveTo = null">
             <div class="w-full max-w-sm rounded-2xl bg-background p-5 shadow-[0_24px_64px_rgba(31,27,22,0.25)]" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-body">
               <h2 id="leave-title" class="font-medium">Save your changes?</h2>
               <p id="leave-body" class="mt-1.5 text-[13px] text-secondary">
-                This {{ shiftName.toLowerCase() }} handover has changes that aren't saved. Saving {{ existing ? "updates" : "submits" }} it; discarding loses them.
+                This {{ shiftName.toLowerCase() }} handover has changes that aren't saved. Saving submits it{{ existing ? " as a new handover" : "" }}, after you confirm; discarding loses them.
               </p>
               <div class="mt-5 flex flex-col gap-2">
                 <button ref="saveBtn" class="press h-11 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover" @click="saveAndLeave">Save changes</button>

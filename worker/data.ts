@@ -21,12 +21,12 @@ export interface SubRowDb {
   id: number; store_id: number; business_date: string; shift: Shift;
   gross: number; returns: number; online_card: number; net: number; online: number; delivery: number; app: number; terminal: number;
   cash: number; expected_cash: number; cash_diff: number;
-  submitted_at: number; late: number; cashier: string;
+  submitted_at: number; late: number; cashier: string; version: number; current: number; replaced_at: number | null;
 }
 
 /** Columns needed for summaries: no JSON payload, so large ranges stay cheap. */
 export const SUM_COLS = `s.id, s.store_id, s.business_date, s.shift, s.gross, s.returns, s.online_card, s.net, s.online, s.delivery, s.app,
-  s.terminal, s.cash, s.expected_cash, s.cash_diff, s.submitted_at, s.late, s.cashier`;
+  s.terminal, s.cash, s.expected_cash, s.cash_diff, s.submitted_at, s.late, s.cashier, s.version, s.current, s.replaced_at`;
 
 export const totalsOf = (r: SubRowDb): ShiftTotals => ({
   gross: r.gross, returns: r.returns, onlineCard: r.online_card ?? 0, net: r.net, online: r.online, delivery: r.delivery, app: r.app,
@@ -42,7 +42,8 @@ export function lateFlag(at: number, date: string, shift: Shift): Flag {
 /** Rows must include the mornings of any nights they contain (query by store and date range). */
 export function summarize(rows: SubRowDb[], settings: Settings): SubmissionSummary[] {
   const key = (r: SubRowDb) => `${r.store_id}|${r.business_date}`;
-  const mornings = new Map(rows.filter((r) => r.shift === "morning").map((r) => [key(r), r]));
+  // the current morning wins over any it replaced
+  const mornings = new Map(rows.filter((r) => r.shift === "morning").sort((a, b) => a.current - b.current).map((r) => [key(r), r]));
   return rows.map((r) => {
     const own = totalsOf(r);
     const morning = r.shift === "night" ? mornings.get(key(r)) : undefined;
@@ -56,6 +57,8 @@ export function summarize(rows: SubRowDb[], settings: Settings): SubmissionSumma
       shift: r.shift,
       submittedAt: r.submitted_at,
       submittedBy: r.cashier,
+      version: r.version ?? 1,
+      replacedAt: r.current === 0 ? r.replaced_at : null,
       late: !!r.late && r.shift === "night",
       flags: shiftFlags(totals, settings).concat(r.late && r.shift === "night" ? [lateFlag(r.submitted_at, r.business_date, r.shift)] : []),
       day: r.shift === "night" ? addTotals(before, totals) : null,

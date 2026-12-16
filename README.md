@@ -31,6 +31,10 @@ reconciliation still tallies. The online POS total is kept for reference; online
 Staff enter the figures blind: no totals, expected cash or variance are shown until the handover is
 submitted. A count outside the tolerance is only told "doesn't match, add a note", never the amount.
 
+Handovers are final. Before sending, staff confirm they have checked everything. A mistake found later
+is fixed by submitting the shift again as a new handover (until 02:00): the earlier one stays on record
+unchanged, marked as replaced, and the newest one counts. Admins see every handover for a shift in the store drawer.
+
 The night row stores what was entered, and the night's share is worked out on every read, so a late
 or corrected morning handover still gives the right night figures.
 A Z report lower than the morning's sales is refused, both in the form and by the API.

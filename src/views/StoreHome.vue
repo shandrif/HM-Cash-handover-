@@ -31,7 +31,7 @@ async function signOut() {
 
 function status(slot: ShiftSlot) {
   if (slot.submission) {
-    return { tone: slot.submission.late ? "warning" : "done", text: `Submitted ${timeOf(slot.submission.submittedAt)}${slot.submission.late ? " · late" : ""}` };
+    return { tone: slot.submission.late ? "warning" : "done", text: `Submitted ${timeOf(slot.submission.submittedAt)}${slot.submission.version > 1 ? " · resubmitted" : ""}${slot.submission.late ? " · late" : ""}` };
   }
   // the morning has no due time: the store hands over when it suits them
   if (slot.shift === "morning") return { tone: "open", text: "Submit at a time that suits you" };
@@ -131,7 +131,7 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
             </span>
             <span class="flex items-center gap-1 font-medium text-foreground">
               <template v-if="slot.submission && !slot.editable"><Lock class="size-3.5 text-muted" :stroke-width="1.5" /> View</template>
-              <template v-else>{{ slot.submission ? "Edit" : "Start" }}</template>
+              <template v-else>{{ slot.submission ? "View" : "Start" }}</template>
               <ChevronRight class="size-4 text-muted transition-transform group-hover:translate-x-0.5" :stroke-width="1.5" />
             </span>
           </span>

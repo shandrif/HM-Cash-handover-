@@ -41,7 +41,7 @@ adminRoutes.get("/overview", async (c) => {
 
   const [storesRes, subsRes, demoRow, firstRow] = await Promise.all([
     c.env.DB.prepare(`SELECT ${STORE_COLS} FROM stores WHERE active = 1 ORDER BY name`).all<StoreRowDb>(),
-    c.env.DB.prepare(`SELECT ${SUM_COLS} FROM submissions s WHERE s.business_date BETWEEN ? AND ?`).bind(lookback, to).all<SubRowDb>(),
+    c.env.DB.prepare(`SELECT ${SUM_COLS} FROM submissions s WHERE s.current = 1 AND s.business_date BETWEEN ? AND ?`).bind(lookback, to).all<SubRowDb>(),
     c.env.DB.prepare("SELECT value FROM settings WHERE key = 'demo'").first<{ value: string }>(),
     c.env.DB.prepare("SELECT MIN(business_date) AS d FROM submissions").first<{ d: string | null }>(),
   ]);
@@ -154,27 +154,33 @@ adminRoutes.get("/store/:id", async (c) => {
   const row = await c.env.DB.prepare(`SELECT ${STORE_COLS} FROM stores WHERE id = ?`).bind(Number(c.req.param("id"))).first<StoreRowDb>();
   if (!row) return c.json({ error: "Not found" }, 404);
   const { results } = await c.env.DB.prepare(
-    `SELECT ${SUM_COLS} FROM submissions s WHERE s.store_id = ? AND s.business_date BETWEEN ? AND ? ORDER BY s.business_date DESC, s.shift ASC`,
+    `SELECT ${SUM_COLS} FROM submissions s WHERE s.current = 1 AND s.store_id = ? AND s.business_date BETWEEN ? AND ? ORDER BY s.business_date DESC, s.shift ASC`,
   ).bind(row.id, from, to).all<SubRowDb>();
   return c.json<StoreDetail>({ store: toStore(row), from, to, submissions: summarize(results, c.get("me").settings) });
 });
 
 adminRoutes.get("/submission/:id", async (c) => {
-  const target = await c.env.DB.prepare("SELECT store_id, business_date FROM submissions WHERE id = ?")
-    .bind(Number(c.req.param("id"))).first<{ store_id: number; business_date: string }>();
+  const target = await c.env.DB.prepare("SELECT store_id, business_date, shift FROM submissions WHERE id = ?")
+    .bind(Number(c.req.param("id"))).first<{ store_id: number; business_date: string; shift: string }>();
   if (!target) return c.json({ error: "Not found" }, 404);
   const { results } = await c.env.DB.prepare(
     `SELECT ${SUM_COLS}, s.data, st.name AS store_name FROM submissions s JOIN stores st ON st.id = s.store_id
-     WHERE s.store_id = ? AND s.business_date = ?`,
-  ).bind(target.store_id, target.business_date).all<SubRowDb & { data: string; store_name: string }>();
+     WHERE s.store_id = ? AND s.business_date = ? AND (s.current = 1 OR s.id = ?)`,
+  ).bind(target.store_id, target.business_date, Number(c.req.param("id"))).all<SubRowDb & { data: string; store_name: string }>();
   const sums = summarize(results, c.get("me").settings);
   const id = Number(c.req.param("id"));
+  // every handover made for this shift, newest first; earlier ones stay on record unchanged
+  const { results: all } = await c.env.DB.prepare(
+    `SELECT ${SUM_COLS} FROM submissions s WHERE s.store_id = ? AND s.business_date = ? AND (s.current = 1 OR s.shift = ?)`,
+  ).bind(target.store_id, target.business_date, target.shift).all<SubRowDb>();
+  const versions = summarize(all, c.get("me").settings).filter((s) => s.shift === target.shift).sort((a, b) => b.version - a.version);
   const row = results.find((r) => r.id === id)!;
-  const morning = row.shift === "night" ? results.find((r) => r.shift === "morning") : undefined;
+  const morning = row.shift === "night" ? results.find((r) => r.shift === "morning" && r.current === 1) : undefined;
   return c.json<SubmissionDetail>({
     ...sums.find((s) => s.id === id)!,
     input: JSON.parse(row.data),
     morningInput: morning ? JSON.parse(morning.data) : null,
+    versions,
     storeName: row.store_name,
   });
 });

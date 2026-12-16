@@ -32,6 +32,10 @@ export interface SubmissionSummary extends ShiftTotals {
   shift: Shift;
   submittedAt: number;
   submittedBy: string;
+  /** 1 for the first handover; higher when the shift was submitted again */
+  version: number;
+  /** set when a later handover replaced this one */
+  replacedAt: number | null;
   late: boolean;
   flags: Flag[];
   day: ShiftTotals | null;
@@ -41,6 +45,8 @@ export interface SubmissionDetail extends SubmissionSummary {
   input: ShiftInput;
   morningInput: ShiftInput | null;
   storeName: string;
+  /** every handover for this shift, newest first */
+  versions: SubmissionSummary[];
 }
 
 export interface ShiftSlot {

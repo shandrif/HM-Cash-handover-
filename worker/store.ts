@@ -40,8 +40,8 @@ function cleanInput(raw: any): ShiftInput {
   };
 }
 
-/** A shift can be submitted for today's or yesterday's business date. Once submitted,
- *  it can be corrected until its deadline; after that it is locked. */
+/** A shift can be submitted for today's or yesterday's business date. A submitted handover is final;
+ *  until its deadline the shift can be submitted again as a new handover, after that it is locked. */
 function canEdit(date: string, shift: Shift, submitted: boolean, now: number) {
   const today = businessDateNow(now);
   if (date !== today && date !== addDays(today, -1)) return false;
@@ -60,7 +60,7 @@ storeRoutes.get("/today", async (c) => {
   const now = Date.now();
   const date = businessDateNow(now);
   const { results } = await c.env.DB.prepare(
-    `SELECT ${SUM_COLS} FROM submissions s WHERE s.store_id = ? AND s.business_date >= ? ORDER BY s.business_date DESC, s.shift DESC`,
+    `SELECT ${SUM_COLS} FROM submissions s WHERE s.current = 1 AND s.store_id = ? AND s.business_date >= ? ORDER BY s.business_date DESC, s.shift DESC`,
   ).bind(store.id, addDays(date, -13)).all<SubRowDb>();
   const subs = summarize(results, c.get("me").settings);
   const slots: ShiftSlot[] = SHIFTS.map((shift) => {
@@ -71,7 +71,7 @@ storeRoutes.get("/today", async (c) => {
 });
 
 async function dayRows(db: D1Database, storeId: number, date: string) {
-  const { results } = await db.prepare(`SELECT ${SUM_COLS}, s.data FROM submissions s WHERE s.store_id = ? AND s.business_date = ?`)
+  const { results } = await db.prepare(`SELECT ${SUM_COLS}, s.data FROM submissions s WHERE s.current = 1 AND s.store_id = ? AND s.business_date = ?`)
     .bind(storeId, date).all<SubRowDb & { data: string }>();
   return { morning: results.find((r) => r.shift === "morning") ?? null, night: results.find((r) => r.shift === "night") ?? null, all: results };
 }
@@ -108,6 +108,10 @@ storeRoutes.put("/submission", async (c) => {
   if (!canEdit(date, shift, !!existing, now)) {
     return c.json({ error: "This shift is locked. Ask the area manager to correct it" }, 409);
   }
+  // a handover is never changed in place: a second one has to be asked for as a new handover
+  if (existing && body.resubmit !== true) {
+    return c.json({ error: "This shift is already submitted. Submit it again as a new handover to fix a mistake" }, 409);
+  }
 
   // the night form holds the Z report's full-day sales with the night's own slips and cash;
   // the row keeps those as entered, and the night's share is worked out again on every read
@@ -132,19 +136,17 @@ storeRoutes.put("/submission", async (c) => {
   }
 
   // only the night has a due time; the morning's submission time is just recorded
-  const late = shift !== "night" ? 0 : existing ? existing.late : now > deadlineUtc(date, shift) ? 1 : 0;
+  const late = shift === "night" && now > deadlineUtc(date, shift) ? 1 : 0;
   const machines = input.terminals.filter((x) => x.tid).map((x) => ({ tid: x.tid, channel: x.channel, ...(x.onlinePos ? { onlinePos: true } : {}) }));
   await c.env.DB.batch([
+    // the earlier handover stays exactly as it was, only marked as replaced
+    ...(existing ? [c.env.DB.prepare("UPDATE submissions SET current = 0, replaced_at = ? WHERE id = ? AND current = 1").bind(now, existing.id)] : []),
     c.env.DB.prepare(
       `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, online_card, net, online, delivery, app, pos_card, terminal, cash,
-         expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?)
-       ON CONFLICT (store_id, business_date, shift) DO UPDATE SET
-         data = excluded.data, gross = excluded.gross, returns = excluded.returns, online_card = excluded.online_card, net = excluded.net, online = excluded.online,
-         delivery = excluded.delivery, app = excluded.app, terminal = excluded.terminal,
-         cash = excluded.cash, expected_cash = excluded.expected_cash, cash_diff = excluded.cash_diff, cashier = excluded.cashier, submitted_by = excluded.submitted_by`,
+         expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late, version, current)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1)`,
     ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.onlineCard, t.net, t.online, t.delivery, t.app, t.terminal,
-      t.cash, own.expectedCash, own.cashDiff, input.cashier, existing?.submitted_at ?? now, me.id, late),
+      t.cash, own.expectedCash, own.cashDiff, input.cashier, now, me.id, late, (existing?.version ?? 0) + 1),
     // remember the store's card machines for next time
     c.env.DB.prepare("UPDATE stores SET terminals = ? WHERE id = ?").bind(JSON.stringify(machines), store.id),
   ]);

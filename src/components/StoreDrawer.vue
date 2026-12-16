@@ -114,7 +114,20 @@ const totals = computed(() => {
                           </div>
                         </div>
                       </template>
-                      <div v-else class="h-64 animate-pulse rounded-xl bg-raised sm:col-span-2" />
+                      <div v-if="subs[s.id] && subs[s.id].versions.length > 1" class="sm:col-span-2">
+                        <div class="mb-1.5 text-xs text-muted">Submitted {{ subs[s.id].versions.length }} times for this shift. The newest counts; earlier ones are kept as they were</div>
+                        <div class="overflow-hidden rounded-xl ring-1 ring-line">
+                          <div v-for="v in subs[s.id].versions" :key="v.id"
+                            :class="cn('grid grid-cols-[1fr_auto_auto_auto] items-center gap-4 px-3 py-2 text-[13px]', v.replacedAt ? 'bg-background text-secondary' : 'bg-card')">
+                            <span>Handover {{ v.version }} · {{ v.submittedBy }}, {{ timeOf(v.submittedAt) }}
+                              <span class="text-xs text-muted">{{ v.replacedAt ? `· replaced ${timeOf(v.replacedAt)}` : "· counts" }}</span></span>
+                            <span class="num">{{ money(v.net) }}</span>
+                            <span class="num">{{ money(v.terminal) }}</span>
+                            <VarianceChip :value="v.cashDiff" />
+                          </div>
+                        </div>
+                      </div>
+                      <div v-else-if="!subs[s.id]" class="h-64 animate-pulse rounded-xl bg-raised sm:col-span-2" />
                     </div>
                   </li>
                 </ul>
