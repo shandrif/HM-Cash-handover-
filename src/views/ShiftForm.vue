@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { ArrowLeft, Check, Loader2, Lock, Plus, Trash2 } from "lucide-vue-next";
 import {
   CHANNEL_LABEL, CHANNEL_TERMINAL, COUNTED, TERMINAL_FIELDS,
-  addTotals, computeTotals, emptyInput, nightShare, shiftFlags, type Shift, type ShiftInput, type ShiftTotals,
+  addTotals, computeTotals, emptyInput, nightShare, shiftFlags, type Shift, type ShiftInput, type ShiftTotals, businessDateNow,
 } from "@shared/recon";
 import type { ShiftFormData, SubmissionSummary } from "@shared/api";
 import { api, me, settings } from "@/lib/api";
@@ -76,13 +76,16 @@ const dirty = computed(() => loaded.value && canEnter.value && !done.value && JS
 const leaveTo = ref<RouteLocationRaw | null>(null);
 const saveBtn = ref<HTMLButtonElement>();
 let leaving = false;
-onBeforeRouteLeave((to) => {
+function guardLeave(to: { fullPath: string }) {
   if (leaving || !dirty.value || !me.value) return true; // signed out: let the login redirect through
   sheetOpen.value = false;
   leaveTo.value = to.fullPath;
   nextTick(() => saveBtn.value?.focus());
   return false;
-});
+}
+onBeforeRouteLeave(guardLeave);
+// night → morning of the same day is the same route with new params
+onBeforeRouteUpdate(guardLeave);
 function go() {
   const to = leaveTo.value!;
   leaveTo.value = null;
@@ -162,6 +165,9 @@ const onlineBelowMorning = computed(() => night && !!morning.value && input.valu
   && input.value.onlinePos.card + 0.005 < morning.value.onlineCard);
 
 const title = `${store.code} ${store.name} · ${SHIFT_LABEL[shift]} shift`;
+// the night handed over in the daytime is usually the morning shift opening the wrong card
+const riyadhHour = () => new Date(Date.now() + 3 * 3600_000).getUTCHours();
+const early = computed(() => night && date === businessDateNow() && riyadhHour() >= 6 && riyadhHour() < 18);
 const subtitle = dayLabel(date, { weekday: "long", day: "numeric", month: "long" });
 
 async function submit(): Promise<boolean> {
@@ -239,6 +245,12 @@ const headCls = "flex items-baseline gap-3";
           each machine's reconciliation slip, and count the drawer.
           <span class="mt-1.5 block font-medium text-foreground">Submit the morning handover at a time that suits you. The time you submit is recorded</span>
         </p>
+        <div v-if="early && canEnter && loaded" class="mt-3 max-w-2xl rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
+          <p class="font-medium">It's {{ timeOf(Date.now()) }}. Are you the night shift?</p>
+          <p class="mt-1">The night handover is done at closing, with the Z report. If you're handing over the morning, open the morning instead.</p>
+          <button type="button" class="press mt-3 h-10 rounded-[10px] border border-warning/40 bg-card px-4 font-medium text-foreground hover:bg-raised"
+            @click="router.push(`/shift/${date}/morning`)">Open the morning instead</button>
+        </div>
         <p v-if="!editable && loaded" class="mt-3 flex items-center gap-2 text-sm text-secondary">
           <Lock class="size-4" :stroke-width="1.5" /> {{ night ? "The night can only be handed over for today or yesterday" : "The morning can only be handed over for today. Open today's morning from today's page" }}
         </p>
@@ -429,6 +441,7 @@ const headCls = "flex items-baseline gap-3";
             <div class="w-full max-w-sm rounded-2xl bg-background p-5 shadow-[0_24px_64px_rgba(31,27,22,0.25)]" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
               <h2 id="confirm-title" class="font-medium">Is everything correct?</h2>
               <div id="confirm-body" class="mt-2 space-y-2 text-[13px] text-secondary">
+                <p v-if="early" class="rounded-lg bg-warning-soft px-3 py-2 font-medium text-warning">It's {{ timeOf(Date.now()) }}, before closing. Only submit if this really is the night handover.</p>
                 <p class="rounded-lg bg-raised px-3 py-2 text-foreground"><span class="font-medium">{{ SHIFT_LABEL[shift] }} shift · {{ subtitle }}</span>. Is this the right day and shift?</p>
                 <p>Check the {{ report }} figures, every card machine slip and the cash count before you submit.</p>
                 <p>The cash is <span class="font-medium text-foreground">cash sales only</span>, without the float or any deposit kept in the drawer.</p>
@@ -436,7 +449,7 @@ const headCls = "flex items-baseline gap-3";
                 <p>If you find a mistake later, you'll have to submit this shift again as a new handover. The one you submit now stays on record as it is.</p>
               </div>
               <div class="mt-5 flex flex-col gap-2">
-                <button ref="confirmBtn" class="press h-11 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover" @click="answer(true)">Yes, all checked. Submit</button>
+                <button ref="confirmBtn" class="press h-11 rounded-[10px] bg-accent font-medium text-white hover:bg-accent-hover" @click="answer(true)">{{ early ? "Yes, it's the night. Submit" : "Yes, all checked. Submit" }}</button>
                 <button class="press h-11 rounded-[10px] font-medium text-secondary hover:bg-raised" @click="answer(false)">Go back and check</button>
               </div>
             </div>

@@ -14,7 +14,7 @@ watch(me, (v) => { if (meLoaded.value && !v && router.currentRoute.value.path !=
   <div class="relative z-10">
     <RouterView v-slot="{ Component }">
       <Transition name="page" mode="out-in">
-        <component :is="Component" />
+        <component :is="Component" :key="$route.path" />
       </Transition>
     </RouterView>
   </div>

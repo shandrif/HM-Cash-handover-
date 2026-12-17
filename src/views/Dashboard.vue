@@ -426,6 +426,6 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
       </p>
     </main>
 
-    <StoreDrawer :store-id="drawerStore" :open-submission="drawerSubmission" :from="range.from" :to="range.to" @close="drawerStore = null" />
+    <StoreDrawer :store-id="drawerStore" :open-submission="drawerSubmission" :from="range.from" :to="range.to" @close="drawerStore = null" @changed="load" />
   </div>
 </template>
