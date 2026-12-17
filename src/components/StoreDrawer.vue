@@ -11,7 +11,7 @@ import Receipt from "./Receipt.vue";
 import VarianceChip from "./VarianceChip.vue";
 
 const props = defineProps<{ storeId: number | null; from: string; to: string; openSubmission?: number | null }>();
-const emit = defineEmits<{ close: []; changed: [] }>();
+const emit = defineEmits<{ close: [] }>();
 
 const detail = ref<StoreDetail | null>(null);
 const expanded = ref<number | null>(null);
@@ -28,21 +28,6 @@ watch(() => [props.storeId, props.from, props.to] as const, async ([id]) => {
 async function toggle(id: number) {
   expanded.value = expanded.value === id ? null : id;
   if (expanded.value && !subs.value[id]) subs.value[id] = await api<SubmissionDetail>(`/admin/submission/${id}`);
-}
-
-// reopen a shift: removes all its handovers (kept on the server) so the store can enter it again
-const removing = ref<number | null>(null);
-const removeBusy = ref(false);
-const removeError = ref("");
-async function removeShift(id: number) {
-  removeBusy.value = true; removeError.value = "";
-  try {
-    await api(`/admin/submission/${id}`, { method: "DELETE" });
-    removing.value = null; expanded.value = null; subs.value = {};
-    detail.value = await api<StoreDetail>(`/admin/store/${props.storeId}?from=${props.from}&to=${props.to}`);
-    emit("changed");
-  } catch (e: any) { removeError.value = e.message; }
-  finally { removeBusy.value = false; }
 }
 
 onKeyStroke("Escape", () => props.storeId != null && emit("close"));
@@ -143,23 +128,6 @@ const totals = computed(() => {
                         </div>
                       </div>
                       <div v-else-if="!subs[s.id]" class="h-64 animate-pulse rounded-xl bg-raised sm:col-span-2" />
-                      <div v-if="subs[s.id]" class="border-t border-line pt-4 sm:col-span-2">
-                        <button v-if="removing !== s.id" class="press h-9 rounded-lg px-3 text-[13px] text-negative hover:bg-negative-soft" @click="removing = s.id; removeError = ''">
-                          Remove this handover and reopen the shift
-                        </button>
-                        <div v-else role="alertdialog" :aria-labelledby="`rm-sub-${s.id}`" class="rounded-[10px] bg-negative-soft px-4 py-3 text-[13px] text-negative">
-                          <p :id="`rm-sub-${s.id}`" class="font-medium">Remove the {{ SHIFT_LABEL[s.shift].toLowerCase() }} handover of {{ dayLabel(s.businessDate) }}{{ subs[s.id].versions.length > 1 ? ` (all ${subs[s.id].versions.length} entries)` : "" }}?</p>
-                          <p class="mt-1">The store can then enter this shift again. A copy of what's removed is kept on the server.</p>
-                          <p v-if="s.shift === 'morning' && detail.submissions.some((x) => x.businessDate === s.businessDate && x.shift === 'night')" class="mt-1 font-medium">
-                            This day's night is already in. Without the morning, the night will count the whole day's sales.
-                          </p>
-                          <p v-if="removeError" class="mt-1">{{ removeError }}</p>
-                          <div class="mt-3 flex gap-2">
-                            <button class="press h-9 rounded-lg bg-negative px-3 font-medium text-white disabled:opacity-60" :disabled="removeBusy" @click="removeShift(s.id)">Remove and reopen</button>
-                            <button class="press h-9 rounded-lg px-3 text-secondary hover:bg-card" @click="removing = null">Keep</button>
-                          </div>
-                        </div>
-                      </div>
                     </div>
                   </li>
                 </ul>

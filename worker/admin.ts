@@ -185,27 +185,6 @@ adminRoutes.get("/submission/:id", async (c) => {
   });
 });
 
-// Reopens a shift: removes every handover made for it (all versions), so the store can enter it again.
-// Each removed record is kept whole in removed_submissions.
-adminRoutes.delete("/submission/:id", async (c) => {
-  const id = Number(c.req.param("id"));
-  const target = await c.env.DB.prepare("SELECT store_id, business_date, shift FROM submissions WHERE id = ?")
-    .bind(id).first<{ store_id: number; business_date: string; shift: string }>();
-  if (!target) return c.json({ error: "Not found" }, 404);
-  const { results } = await c.env.DB.prepare("SELECT * FROM submissions WHERE store_id = ? AND business_date = ? AND shift = ?")
-    .bind(target.store_id, target.business_date, target.shift).all<Record<string, unknown> & { id: number; version: number }>();
-  const me = c.get("me"), now = Date.now();
-  await c.env.DB.batch([
-    ...results.map((r) => c.env.DB.prepare(
-      `INSERT INTO removed_submissions (submission_id, store_id, business_date, shift, version, record, removed_by, removed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(r.id, target.store_id, target.business_date, target.shift, r.version, JSON.stringify(r), me.id, now)),
-    c.env.DB.prepare("DELETE FROM submissions WHERE store_id = ? AND business_date = ? AND shift = ?")
-      .bind(target.store_id, target.business_date, target.shift),
-  ]);
-  return c.json({ ok: true, removed: results.length });
-});
-
 // ---- thresholds -------------------------------------------------------------------
 
 adminRoutes.get("/settings", (c) => c.json(c.get("me").settings));
