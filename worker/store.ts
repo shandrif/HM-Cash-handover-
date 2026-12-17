@@ -42,11 +42,12 @@ function cleanInput(raw: any): ShiftInput {
 
 /** A shift can be submitted for today's or yesterday's business date. A submitted handover is final;
  *  until its deadline the shift can be submitted again as a new handover, after that it is locked. */
-// No lock by time: a night after 02:00 is only marked late. A submitted handover is never changed;
-// a correction is a new handover. Dates are limited to the last 30 days so a typo can't open a far one.
-function canEdit(date: string, _shift: Shift, _submitted: boolean, now: number) {
+// No lock by time: a night after 02:00 is only marked late, and a submitted handover is never changed
+// (a correction is a new handover). The morning is entered for today only, so a morning can't land on
+// a past day whose night already carried the full day. A night can still be entered for yesterday.
+function canEdit(date: string, shift: Shift, _submitted: boolean, now: number) {
   const today = businessDateNow(now);
-  return date <= today && date >= addDays(today, -30);
+  return shift === "morning" ? date === today : date === today || date === addDays(today, -1);
 }
 
 export const storeRoutes = new Hono<AppEnv>();
@@ -107,7 +108,14 @@ storeRoutes.put("/submission", async (c) => {
   const rows = await dayRows(c.env.DB, store.id, date);
   const existing = rows[shift];
   if (!canEdit(date, shift, !!existing, now)) {
-    return c.json({ error: "This shift is locked. Ask the area manager to correct it" }, 409);
+    return c.json({ error: shift === "morning"
+      ? "The morning can only be handed over for today. Open today's morning from today's page"
+      : "The night can only be handed over for today or yesterday" }, 409);
+  }
+  // a night submitted with no morning carried the full day: its slips and cash cover the morning too,
+  // so a morning added afterwards would be counted twice
+  if (shift === "morning" && !existing && rows.night) {
+    return c.json({ error: "The night for this day is already handed over with the whole day's figures, so a morning can't be added to it" }, 409);
   }
   // a handover is never changed in place: a second one has to be asked for as a new handover
   if (existing && body.resubmit !== true) {

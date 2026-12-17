@@ -226,8 +226,13 @@ const headCls = "flex items-baseline gap-3";
         <h1 class="mt-1 text-[28px] leading-tight font-medium tracking-[-0.02em]">{{ SHIFT_LABEL[shift] }} shift handover</h1>
         <p v-if="night" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
           Sales come from the <span class="font-medium text-foreground">Z report</span> printed at closing, for the full day.
-          Card slips and cash are <span class="font-medium text-foreground">the night's only</span>: the morning already reconciled its machines and handed over its cash.
-          {{ morning ? "The morning's sales are taken off" : "The morning's sales will be taken off once it's submitted" }}, and the whole day's result is shown after you submit
+          <template v-if="morning">
+            Card slips and cash are <span class="font-medium text-foreground">the night's only</span>: the morning already reconciled its machines and handed over its cash.
+            The morning's sales are taken off, and the whole day's result is shown after you submit
+          </template>
+          <template v-else>
+            <span class="font-medium text-warning">No morning handover for this day.</span> Enter the <span class="font-medium text-foreground">whole day</span>: every card machine slip since opening and all the cash sales. A morning can't be added once the night is submitted
+          </template>
         </p>
         <p v-else class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
           Enter the <span class="font-medium text-foreground">morning so far</span>: print the X report from each POS terminal (it doesn't close the till),
@@ -235,7 +240,7 @@ const headCls = "flex items-baseline gap-3";
           <span class="mt-1.5 block font-medium text-foreground">Submit the morning handover at a time that suits you. The time you submit is recorded</span>
         </p>
         <p v-if="!editable && loaded" class="mt-3 flex items-center gap-2 text-sm text-secondary">
-          <Lock class="size-4" :stroke-width="1.5" /> This date can't be entered
+          <Lock class="size-4" :stroke-width="1.5" /> {{ night ? "The night can only be handed over for today or yesterday" : "The morning can only be handed over for today. Open today's morning from today's page" }}
         </p>
         <p v-else-if="late" class="mt-3 text-sm text-warning">The deadline has passed. This shift will be marked late</p>
         <div v-else-if="existing && !resubmitting" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm ring-1 ring-line">
@@ -335,9 +340,12 @@ const headCls = "flex items-baseline gap-3";
           <!-- 3 · cash -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">03</span><h2 class="font-medium">Cash count and handover</h2></div>
-            <p class="mt-1 text-[13px] text-secondary">Count the drawer and enter what's there. The result is worked out when you submit</p>
+            <p class="mt-1 text-[13px] text-secondary">Count the drawer and enter the cash sales. The result is worked out when you submit</p>
+            <p class="mt-3 rounded-[10px] bg-warning-soft px-3 py-2.5 text-[13px] text-warning">
+              Enter <span class="font-medium">cash sales only</span>. Take out the float or any deposit kept in the drawer before you enter the amount, otherwise the shift shows as over
+            </p>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
-              <MoneyInput id="cash" v-model="input.cash" :label="night ? 'Night cash, counted' : 'Counted cash in the drawer'" large />
+              <MoneyInput id="cash" v-model="input.cash" :label="night ? 'Night cash sales, without the float' : 'Cash sales, without the float'" large />
             </div>
             <label class="mt-4 flex flex-col gap-1.5">
               <span class="text-[13px] text-secondary">Handed over by</span>
@@ -421,7 +429,9 @@ const headCls = "flex items-baseline gap-3";
             <div class="w-full max-w-sm rounded-2xl bg-background p-5 shadow-[0_24px_64px_rgba(31,27,22,0.25)]" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
               <h2 id="confirm-title" class="font-medium">Is everything correct?</h2>
               <div id="confirm-body" class="mt-2 space-y-2 text-[13px] text-secondary">
+                <p class="rounded-lg bg-raised px-3 py-2 text-foreground"><span class="font-medium">{{ SHIFT_LABEL[shift] }} shift · {{ subtitle }}</span>. Is this the right day and shift?</p>
                 <p>Check the {{ report }} figures, every card machine slip and the cash count before you submit.</p>
+                <p>The cash is <span class="font-medium text-foreground">cash sales only</span>, without the float or any deposit kept in the drawer.</p>
                 <p class="font-medium text-foreground">Once submitted, this handover can't be changed.</p>
                 <p>If you find a mistake later, you'll have to submit this shift again as a new handover. The one you submit now stays on record as it is.</p>
               </div>
