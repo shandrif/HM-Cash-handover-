@@ -245,6 +245,23 @@ const headCls = "flex items-baseline gap-3";
           each machine's reconciliation slip, and count the drawer.
           <span class="mt-1.5 block font-medium text-foreground">Submit the morning handover at a time that suits you. The time you submit is recorded</span>
         </p>
+        <!-- the most common mistake: mixing the other shift's slips or cash into this one -->
+        <div v-if="canEnter && loaded && (!night || morning)" role="note"
+          class="mt-4 max-w-2xl rounded-2xl border-2 border-negative/50 bg-negative-soft px-5 py-4 text-negative">
+          <p class="text-lg leading-snug font-semibold">{{ night ? "Night shift: enter ONLY the night's part" : "Morning shift: enter ONLY the morning's part" }}</p>
+          <ul class="mt-2 list-disc space-y-1 pl-5 text-[15px]">
+            <template v-if="night">
+              <li><span class="font-semibold">Card slips:</span> only the night's reconciliation slips. Do not include the morning's slips</li>
+              <li><span class="font-semibold">Cash:</span> only the night's cash sales. Do not include the morning's cash or the float</li>
+              <li><span class="font-semibold">Sales:</span> the Z report for the full day. The app takes off the morning's sales by itself</li>
+            </template>
+            <template v-else>
+              <li><span class="font-semibold">Card slips:</span> only the morning's reconciliation slips</li>
+              <li><span class="font-semibold">Cash:</span> only the morning's cash sales. Do not include the float or any deposit in the drawer</li>
+            </template>
+          </ul>
+          <p class="mt-2 text-[15px] font-semibold">{{ night ? "If you include the morning's slips or cash, the shift will show a big over." : "If you include the float or a deposit, the shift will show as over." }}</p>
+        </div>
         <div v-if="early && canEnter && loaded" class="mt-3 max-w-2xl rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
           <p class="font-medium">It's {{ timeOf(Date.now()) }}. Are you the night shift?</p>
           <p class="mt-1">The night handover is done at closing, with the Z report. If you're handing over the morning, open the morning instead.</p>
@@ -306,6 +323,7 @@ const headCls = "flex items-baseline gap-3";
           <!-- 4 · card machines -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">02</span><h2 class="font-medium">Card machines</h2></div>
+            <p v-if="night && morning" class="mt-2 rounded-[10px] bg-negative-soft px-3 py-2.5 text-[14px] font-medium text-negative">Only the night's slips. Do not add the morning's slips</p>
             <p class="mt-1 text-[13px] text-secondary">{{ night ? "Each machine's reconciliation slip at closing. It covers the night only, since the morning reconciliation" : "Each machine's reconciliation slip" }}: SPAN is mada, then Visa, Mastercard and GCCNET totals</p>
             <div class="mt-4 space-y-3">
               <div v-for="(t, i) in input.terminals" :id="`machine-${i}`" :key="i"
@@ -354,7 +372,8 @@ const headCls = "flex items-baseline gap-3";
             <div :class="headCls"><span class="num text-xs text-muted">03</span><h2 class="font-medium">Cash count and handover</h2></div>
             <p class="mt-1 text-[13px] text-secondary">Count the drawer and enter the cash sales. The result is worked out when you submit</p>
             <p class="mt-3 rounded-[10px] bg-warning-soft px-3 py-2.5 text-[13px] text-warning">
-              Enter <span class="font-medium">cash sales only</span>. Take out the float or any deposit kept in the drawer before you enter the amount, otherwise the shift shows as over
+              <template v-if="night && morning"><span class="font-semibold">Only the night's cash sales.</span> Do not include the morning's cash, the float or any deposit, otherwise the shift shows a big over</template>
+              <template v-else>Enter <span class="font-medium">cash sales only</span>. Take out the float or any deposit kept in the drawer before you enter the amount, otherwise the shift shows as over</template>
             </p>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
               <MoneyInput id="cash" v-model="input.cash" :label="night ? 'Night cash sales, without the float' : 'Cash sales, without the float'" large />
@@ -444,6 +463,7 @@ const headCls = "flex items-baseline gap-3";
                 <p v-if="early" class="rounded-lg bg-warning-soft px-3 py-2 font-medium text-warning">It's {{ timeOf(Date.now()) }}, before closing. Only submit if this really is the night handover.</p>
                 <p class="rounded-lg bg-raised px-3 py-2 text-foreground"><span class="font-medium">{{ SHIFT_LABEL[shift] }} shift · {{ subtitle }}</span>. Is this the right day and shift?</p>
                 <p>Check the {{ report }} figures, every card machine slip and the cash count before you submit.</p>
+                <p v-if="night && morning" class="rounded-lg bg-negative-soft px-3 py-2 font-medium text-negative">Card slips and cash are the night's only, not the morning's. Otherwise the shift shows a big over.</p>
                 <p>The cash is <span class="font-medium text-foreground">cash sales only</span>, without the float or any deposit kept in the drawer.</p>
                 <p class="font-medium text-foreground">Once submitted, this handover can't be changed.</p>
                 <p>If you find a mistake later, you'll have to submit this shift again as a new handover. The one you submit now stays on record as it is.</p>
