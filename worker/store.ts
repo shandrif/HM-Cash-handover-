@@ -132,7 +132,9 @@ storeRoutes.put("/submission", async (c) => {
   if (t.onlineCard > 0 && t.online > 0 && t.onlineCard > t.online + 0.005) {
     return c.json({ error: "Manual card payments can't be more than the online POS total" }, 400);
   }
-  if (t.onlineCard > 0 && !input.terminals.some((x) => x.onlinePos && terminalTotal(x) > 0)) {
+  // a machine reconciliation is needed only for manual card payments this shift took itself:
+  // a night that didn't use the online POS carries the morning's figure and has nothing to reconcile
+  if (t.onlineCard - (morning?.onlineCard ?? 0) > 0.005 && !input.terminals.some((x) => x.onlinePos && terminalTotal(x) > 0)) {
     return c.json({ error: "Enter the reconciliation of the mada machine used for the online POS orders" }, 400);
   }
   if (morning && t.onlineCard + 0.005 < morning.onlineCard) {

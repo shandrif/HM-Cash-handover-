@@ -68,6 +68,21 @@ test("night: online POS manual cards are full day on the Z report, less the morn
   assert.equal(night.cashDiff, 0);
 });
 
+test("night didn't use the online POS: the morning's manual cards are carried, the night has none of its own", () => {
+  // morning: 1,000 dine in + 150 online manual cards; its machines show 600 + 150; cash 400
+  const m = emptyInput([]); m.sales.dineIn.gross = 1000; m.onlinePos = { used: true, card: 150 }; m.cash = 400;
+  m.terminals = [{ tid: "1", channel: "dineIn", mada: 600, visa: 0, master: 0, gcc: 0, other: 0 },
+    { tid: "2", channel: "dineIn", onlinePos: true, mada: 150, visa: 0, master: 0, gcc: 0, other: 0 }];
+  // night: Z full day dine in 3,000; no online POS at night, so the full-day figure is still the morning's 150
+  const n = emptyInput([]); n.sales.dineIn.gross = 3000; n.onlinePos = { used: true, card: 150 }; n.cash = 700;
+  n.terminals = [{ tid: "1", channel: "dineIn", mada: 1300, visa: 0, master: 0, gcc: 0, other: 0 }];
+  const mt = computeTotals(m), night = nightShare(computeTotals(n), mt);
+  assert.equal(mt.cashDiff, 0);
+  assert.equal(night.onlineCard, 0);
+  assert.equal(night.net, 2000); // (3000 + 150) − (1000 + 150)
+  assert.equal(night.cashDiff, 0); // 2,000 − 1,300 = 700 counted
+});
+
 test("deadlines in Riyadh time: night 02:00; the morning has none and closes with the day", () => {
   assert.equal(new Date(deadlineUtc("2026-12-13", "morning")).toISOString(), "2026-12-13T23:00:00.000Z");
   assert.equal(new Date(deadlineUtc("2026-12-13", "night")).toISOString(), "2026-12-13T23:00:00.000Z");

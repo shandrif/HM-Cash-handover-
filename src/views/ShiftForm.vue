@@ -61,7 +61,9 @@ onMounted(async () => {
     morning.value = r.morning;
     if (r.input) input.value = { ...r.input, onlinePos: r.input.onlinePos ?? { used: false, card: 0 } };
     // the Z report carries the morning's online POS payments too: ask the night the same question
-    else if (night && r.morning?.onlineCard) setOnlineUsed(true);
+    else if (night) carryMorningOnline();
+    if (night && r.input) nightOnline.value = !!r.input.onlinePos?.used
+      && (r.input.onlinePos.card > (r.morning?.onlineCard ?? 0) + 0.005 || r.input.terminals.some((t) => t.onlinePos && TERMINAL_FIELDS.some(([k]) => Number(t[k]) > 0)));
     existing.value = r.summary;
     editable.value = r.editable;
     deadline.value = r.deadline;
@@ -118,9 +120,24 @@ const shiftName = night ? "Night" : "Morning";
 // whose slip has to be entered so the card side tallies; it counts as dine in
 const remembered = store.terminals.find((t) => t.onlinePos)?.tid ?? "";
 const onlineIdx = computed(() => input.value.terminals.findIndex((t) => t.onlinePos));
+// The online POS question is about this shift. The Z report's online manual card payments are for the
+// full day, so a night that didn't use the online POS just carries the morning's figure: nothing to enter,
+// and no machine to reconcile.
+const morningOnline = computed(() => (night ? morning.value?.onlineCard ?? 0 : 0));
+const nightOnline = ref(false);
+const shiftUsed = computed(() => (night ? nightOnline.value : input.value.onlinePos.used));
+function carryMorningOnline() {
+  input.value.onlinePos = { used: morningOnline.value > 0, card: morningOnline.value };
+  if (!morningOnline.value) input.value.sales.online.gross = 0;
+}
+function onlineOff() {
+  if (night) { nightOnline.value = false; carryMorningOnline(); }
+  else input.value.onlinePos.used = false;
+}
 function setOnlineUsed(used: boolean) {
   const i = onlineIdx.value;
   if (used) {
+    if (night && !nightOnline.value) { nightOnline.value = true; input.value.onlinePos.card = 0; }
     input.value.onlinePos.used = true;
     if (i < 0) {
       const zeros = Object.fromEntries(TERMINAL_FIELDS.map(([k]) => [k, 0])) as Record<(typeof TERMINAL_FIELDS)[number][0], number>;
@@ -135,7 +152,7 @@ function setOnlineUsed(used: boolean) {
     return;
   }
   if (i >= 0) input.value.terminals.splice(i, 1);
-  input.value.onlinePos.used = false;
+  onlineOff();
 }
 
 function addMachine() {
@@ -151,17 +168,17 @@ function askRemove(i: number) {
   else removeMachine(i);
 }
 function removeMachine(i: number) {
-  if (input.value.terminals[i]?.onlinePos) input.value.onlinePos.used = false;
+  if (input.value.terminals[i]?.onlinePos) onlineOff();
   input.value.terminals.splice(i, 1);
   confirmRemove.value = null;
 }
 const needsNote = computed(() => outOfBalance.value && !input.value.notes.trim());
 const late = computed(() => night && !existing.value && deadline.value > 0 && Date.now() > deadline.value);
-const onlineSlipMissing = computed(() => input.value.onlinePos.used && input.value.onlinePos.card > 0
+const onlineSlipMissing = computed(() => shiftUsed.value && input.value.onlinePos.card - morningOnline.value > 0.005
   && !input.value.terminals.some((t) => t.onlinePos && TERMINAL_FIELDS.some(([k]) => Number(t[k]) > 0)));
-const onlineOver = computed(() => input.value.onlinePos.used && input.value.sales.online.gross > 0
+const onlineOver = computed(() => shiftUsed.value && input.value.sales.online.gross > 0
   && input.value.onlinePos.card > input.value.sales.online.gross + 0.005);
-const onlineBelowMorning = computed(() => night && !!morning.value && input.value.onlinePos.used
+const onlineBelowMorning = computed(() => night && !!morning.value && nightOnline.value
   && input.value.onlinePos.card + 0.005 < morning.value.onlineCard);
 
 const title = `${store.code} ${store.name} · ${SHIFT_LABEL[shift]} shift`;
@@ -299,18 +316,23 @@ const headCls = "flex items-baseline gap-3";
             <!-- online POS used for dine-in: only its manual card payments count, so the slips still tally -->
             <div class="mt-5 border-t border-line pt-4">
               <div class="flex flex-wrap items-center justify-between gap-3">
-                <span class="text-sm font-medium">Used the online POS for dine in{{ night ? " today" : "" }}?
+                <span class="text-sm font-medium">{{ night ? "Did the night use the online POS for dine in?" : "Used the online POS for dine in?" }}
                   <span class="block text-xs font-normal text-muted">{{ CHANNEL_TERMINAL.online }}</span></span>
                 <div class="flex rounded-[10px] bg-raised p-1" role="radiogroup" aria-label="Used the online POS for dine in">
-                  <button v-for="opt in [false, true]" :key="String(opt)" type="button" role="radio" :aria-checked="input.onlinePos.used === opt"
-                    :class="cn('press h-9 min-w-16 rounded-lg px-4 text-sm', input.onlinePos.used === opt ? 'bg-card font-medium shadow-sm ring-1 ring-line' : 'text-secondary')"
+                  <button v-for="opt in [false, true]" :key="String(opt)" type="button" role="radio" :aria-checked="shiftUsed === opt"
+                    :class="cn('press h-9 min-w-16 rounded-lg px-4 text-sm', shiftUsed === opt ? 'bg-card font-medium shadow-sm ring-1 ring-line' : 'text-secondary')"
                     @click="setOnlineUsed(opt)">{{ opt ? "Yes" : "No" }}</button>
                 </div>
               </div>
-              <div v-if="input.onlinePos.used" class="mt-4">
+              <p v-if="night && morningOnline" class="mt-3 rounded-[10px] bg-raised px-3 py-2.5 text-[13px] text-secondary">
+                The morning took <span class="num font-medium text-foreground">{{ morningOnline.toFixed(2) }}</span> in online POS manual card payments and reconciled them.
+                {{ nightOnline ? "Enter the full-day figure from the Z report below. The morning's part is taken off by itself"
+                  : "It's carried into the full day for you. If the night didn't use the online POS, there is nothing to enter" }}
+              </p>
+              <div v-if="shiftUsed" class="mt-4">
                 <div class="grid grid-cols-2 gap-3">
-                  <MoneyInput id="online-total" v-model="input.sales.online.gross" :label="`Online total sale`" />
-                  <MoneyInput id="online-card" v-model="input.onlinePos.card" label="Manual card payments" />
+                  <MoneyInput id="online-total" v-model="input.sales.online.gross" :label="night ? 'Online total sale, full day' : 'Online total sale'" />
+                  <MoneyInput id="online-card" v-model="input.onlinePos.card" :label="night ? 'Manual card payments, full day' : 'Manual card payments'" />
                 </div>
                 <p class="mt-2 text-[13px] text-secondary">
                   From the online terminal on the {{ report }}{{ night ? ", full day" : "" }}. Only the manual card payments are counted, because they're in the card machine reconciliation.
