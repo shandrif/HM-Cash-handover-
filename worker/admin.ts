@@ -38,12 +38,15 @@ adminRoutes.get("/overview", async (c) => {
   const days = daysBetween(from, to);
   const prevFrom = addDays(from, -days.length);
   const lookback = addDays(from, -Math.max(14, days.length));
+  // test stores never mix with the real ones: they are shown only on their own, when asked for
+  const test = c.req.query("test") === "1" ? 1 : 0;
 
   const [storesRes, subsRes, demoRow, firstRow] = await Promise.all([
-    c.env.DB.prepare(`SELECT ${STORE_COLS} FROM stores WHERE active = 1 ORDER BY name`).all<StoreRowDb>(),
-    c.env.DB.prepare(`SELECT ${SUM_COLS} FROM submissions s WHERE s.current = 1 AND s.business_date BETWEEN ? AND ?`).bind(lookback, to).all<SubRowDb>(),
+    c.env.DB.prepare(`SELECT ${STORE_COLS} FROM stores WHERE active = 1 AND test = ? ORDER BY name`).bind(test).all<StoreRowDb>(),
+    c.env.DB.prepare(`SELECT ${SUM_COLS} FROM submissions s WHERE s.current = 1 AND s.business_date BETWEEN ? AND ?
+      AND s.store_id IN (SELECT id FROM stores WHERE test = ?)`).bind(lookback, to, test).all<SubRowDb>(),
     c.env.DB.prepare("SELECT value FROM settings WHERE key = 'demo'").first<{ value: string }>(),
-    c.env.DB.prepare("SELECT MIN(business_date) AS d FROM submissions").first<{ d: string | null }>(),
+    c.env.DB.prepare("SELECT MIN(business_date) AS d FROM submissions WHERE store_id IN (SELECT id FROM stores WHERE test = ?)").bind(test).first<{ d: string | null }>(),
   ]);
   // shifts count as missing only from the first day any store handed over: days before go-live are not gaps
   const since = firstRow?.d ?? null;

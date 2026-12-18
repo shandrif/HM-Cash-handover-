@@ -7,14 +7,15 @@ import {
 import type { StoreInfo, SubmissionSummary } from "../shared/api";
 
 export interface StoreRowDb {
-  id: number; code: string; name: string; city: string; region: string; area_manager: string; rom: string; terminals: string;
+  id: number; code: string; name: string; city: string; region: string; area_manager: string; rom: string; terminals: string; test?: number;
 }
 
-export const STORE_COLS = "id, code, name, city, region, area_manager, rom, terminals";
+export const STORE_COLS = "id, code, name, city, region, area_manager, rom, terminals, test";
 
 export const toStore = (r: StoreRowDb): StoreInfo => ({
   id: r.id, code: r.code, name: r.name, city: r.city, region: r.region, areaManager: r.area_manager, rom: r.rom,
   terminals: JSON.parse(r.terminals) as { tid: string; channel: Channel; onlinePos?: boolean }[],
+  test: !!r.test,
 });
 
 export interface SubRowDb {

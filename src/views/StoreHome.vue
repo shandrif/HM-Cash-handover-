@@ -72,6 +72,7 @@ const open = (slot: ShiftSlot) => router.push(`/shift/${data.value!.businessDate
 
     <section class="pt-6 sm:pt-10">
       <p class="text-sm text-secondary">{{ me?.store?.code }} · {{ me?.store?.name }}, {{ me?.store?.city }}</p>
+      <p v-if="me?.store?.test" class="mt-2 inline-block rounded-md bg-warning-soft px-2 py-1 text-[13px] text-warning">Test store: anything entered here is not part of the real figures</p>
       <h1 class="mt-1 text-[28px] leading-tight font-medium tracking-[-0.02em] sm:text-[32px]">
         {{ data ? dayLabel(data.businessDate, { weekday: "long", day: "numeric", month: "long" }) : "Today" }}
       </h1>

@@ -24,6 +24,8 @@ type Dim = "region" | "rom" | "areaManager" | "city";
 type GroupBy = "store" | Dim;
 
 const q = (k: string) => (typeof route.query[k] === "string" ? (route.query[k] as string) : "");
+// the test store is never mixed into the real figures: it can only be looked at on its own
+const testView = ref(q("test") === "1");
 const period = ref<Period>((["today", "7d", "30d", "month"].includes(q("period")) ? q("period") : "7d") as Period);
 const filters = ref<Record<Dim, string>>({ region: q("region"), rom: q("rom"), areaManager: q("am"), city: q("city") });
 const groupBy = ref<GroupBy>((["store", "region", "rom", "areaManager", "city"].includes(q("group")) ? q("group") : "store") as GroupBy);
@@ -63,6 +65,7 @@ async function load() {
   loading.value = true;
   error.value = "";
   const p = new URLSearchParams({ from: range.value.from, to: range.value.to });
+  if (testView.value) p.set("test", "1");
   const f = filters.value;
   if (f.region) p.set("region", f.region);
   if (f.rom) p.set("rom", f.rom);
@@ -72,12 +75,12 @@ async function load() {
   catch (e: any) { error.value = e.message; }
   finally { loading.value = false; }
 }
-watch([range, filters], load, { immediate: true, deep: true });
-watch([period, filters, groupBy], () => {
+watch([range, filters, testView], load, { immediate: true, deep: true });
+watch([period, filters, groupBy, testView], () => {
   const f = filters.value;
   router.replace({ query: Object.fromEntries(Object.entries({
     period: period.value === "7d" ? "" : period.value, group: groupBy.value === "store" ? "" : groupBy.value,
-    region: f.region, rom: f.rom, am: f.areaManager, city: f.city,
+    region: f.region, rom: f.rom, am: f.areaManager, city: f.city, test: testView.value ? "1" : "",
   }).filter(([, v]) => v)) });
 }, { deep: true });
 
@@ -232,10 +235,15 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
           <button class="press grid size-9 place-items-center rounded-lg text-secondary hover:bg-raised hover:text-foreground" aria-label="Refresh" @click="load">
             <RefreshCw :class="cn('size-4', loading && 'animate-spin')" :stroke-width="1.5" />
           </button>
+          <button :class="cn('press h-9 rounded-lg px-3 text-sm', testView ? 'bg-warning-soft font-medium text-warning' : 'text-secondary hover:bg-raised hover:text-foreground')"
+            :aria-pressed="testView" @click="testView = !testView">{{ testView ? "Back to real stores" : "Test store" }}</button>
           <Segmented v-model="period" :options="periods" />
         </div>
       </section>
 
+      <p v-if="testView" class="mt-4 rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
+        Showing the test store only. Its handovers are never part of the real figures, Needs review or the stores table
+      </p>
       <!-- ops structure filters -->
       <section class="mt-5 flex flex-wrap items-center gap-2">
         <select v-for="d in dims" :key="d.key" v-model="filters[d.key]" :aria-label="d.label"
