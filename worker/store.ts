@@ -133,7 +133,7 @@ storeRoutes.put("/submission", async (c) => {
     return c.json({ error: "Manual card payments can't be more than the online POS total" }, 400);
   }
   if (t.onlineCard > 0 && !input.terminals.some((x) => x.onlinePos && terminalTotal(x) > 0)) {
-    return c.json({ error: "Enter the reconciliation slip of the mada machine used for the online POS orders" }, 400);
+    return c.json({ error: "Enter the reconciliation of the mada machine used for the online POS orders" }, 400);
   }
   if (morning && t.onlineCard + 0.005 < morning.onlineCard) {
     return c.json({ error: "The online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report" }, 400);

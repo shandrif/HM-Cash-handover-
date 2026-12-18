@@ -175,7 +175,7 @@ async function submit(): Promise<boolean> {
   if (!input.value.cashier.trim()) { error.value = "Add the name of the person handing over"; focus("cashier"); return false; }
   if (belowMorning.value) { error.value = "Full-day sales are lower than the morning's. Enter the full-day Z report"; focus("gross-dineIn"); return false; }
   if (onlineOver.value) { error.value = "Manual card payments can't be more than the online POS total"; focus("online-card"); return false; }
-  if (onlineSlipMissing.value) { error.value = "Enter the reconciliation slip of the mada machine used for the online POS orders"; focus(`t${onlineIdx.value}-mada`); return false; }
+  if (onlineSlipMissing.value) { error.value = "Enter the reconciliation of the mada machine used for the online POS orders"; focus(`t${onlineIdx.value}-mada`); return false; }
   if (onlineBelowMorning.value) { error.value = "Online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report"; focus("online-card"); return false; }
   // the count is entered blind; only a mismatch beyond the tolerance is mentioned, never the amount
   if (needsNote.value) { error.value = "The cash count doesn't match. Count the drawer again; if it's right, explain the difference in the notes"; focus("notes"); return false; }
@@ -233,16 +233,16 @@ const headCls = "flex items-baseline gap-3";
         <p v-if="night" class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
           Sales come from the <span class="font-medium text-foreground">Z report</span> printed at closing, for the full day.
           <template v-if="morning">
-            Card slips and cash are <span class="font-medium text-foreground">the night's only</span>: the morning already reconciled its machines and handed over its cash.
+            Card machine reconciliations and cash are <span class="font-medium text-foreground">the night's only</span>: the morning already reconciled its machines and handed over its cash.
             The morning's sales are taken off, and the whole day's result is shown after you submit
           </template>
           <template v-else>
-            <span class="font-medium text-warning">No morning handover for this day.</span> Enter the <span class="font-medium text-foreground">whole day</span>: every card machine slip since opening and all the cash sales. A morning can't be added once the night is submitted
+            <span class="font-medium text-warning">No morning handover for this day.</span> Enter the <span class="font-medium text-foreground">whole day</span>: every card machine reconciliation since opening and all the cash sales. A morning can't be added once the night is submitted
           </template>
         </p>
         <p v-else class="mt-3 max-w-2xl rounded-xl bg-card px-4 py-3 text-sm text-secondary ring-1 ring-line">
           Enter the <span class="font-medium text-foreground">morning so far</span>: print the X report from each POS terminal (it doesn't close the till),
-          each machine's reconciliation slip, and count the drawer.
+          each card machine's reconciliation, and count the drawer.
           <span class="mt-1.5 block font-medium text-foreground">Submit the morning handover at a time that suits you. The time you submit is recorded</span>
         </p>
         <!-- the most common mistake: mixing the other shift's slips or cash into this one -->
@@ -251,16 +251,16 @@ const headCls = "flex items-baseline gap-3";
           <p class="text-lg leading-snug font-semibold">{{ night ? "Night shift: enter ONLY the night's part" : "Morning shift: enter ONLY the morning's part" }}</p>
           <ul class="mt-2 list-disc space-y-1 pl-5 text-[15px]">
             <template v-if="night">
-              <li><span class="font-semibold">Card slips:</span> only the night's reconciliation slips. Do not include the morning's slips</li>
+              <li><span class="font-semibold">Reconciliation:</span> only the night's card machine reconciliation. Do not include the morning's reconciliation</li>
               <li><span class="font-semibold">Cash:</span> only the night's cash sales. Do not include the morning's cash or the float</li>
               <li><span class="font-semibold">Sales:</span> the Z report for the full day. The app takes off the morning's sales by itself</li>
             </template>
             <template v-else>
-              <li><span class="font-semibold">Card slips:</span> only the morning's reconciliation slips</li>
+              <li><span class="font-semibold">Reconciliation:</span> only the morning's card machine reconciliation</li>
               <li><span class="font-semibold">Cash:</span> only the morning's cash sales. Do not include the float or any deposit in the drawer</li>
             </template>
           </ul>
-          <p class="mt-2 text-[15px] font-semibold">{{ night ? "If you include the morning's slips or cash, the shift will show a big over." : "If you include the float or a deposit, the shift will show as over." }}</p>
+          <p class="mt-2 text-[15px] font-semibold">{{ night ? "If you include the morning's reconciliation or cash, the shift will show a big over." : "If you include the float or a deposit, the shift will show as over." }}</p>
         </div>
         <div v-if="early && canEnter && loaded" class="mt-3 max-w-2xl rounded-xl bg-warning-soft px-4 py-3 text-sm text-warning">
           <p class="font-medium">It's {{ timeOf(Date.now()) }}. Are you the night shift?</p>
@@ -313,7 +313,7 @@ const headCls = "flex items-baseline gap-3";
                   <MoneyInput id="online-card" v-model="input.onlinePos.card" label="Manual card payments" />
                 </div>
                 <p class="mt-2 text-[13px] text-secondary">
-                  From the online terminal on the {{ report }}{{ night ? ", full day" : "" }}. Only the manual card payments are counted, because they're on the card machine slips.
+                  From the online terminal on the {{ report }}{{ night ? ", full day" : "" }}. Only the manual card payments are counted, because they're in the card machine reconciliation.
                   Online app payments are not counted
                 </p>
               </div>
@@ -323,8 +323,8 @@ const headCls = "flex items-baseline gap-3";
           <!-- 4 · card machines -->
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">02</span><h2 class="font-medium">Card machines</h2></div>
-            <p v-if="night && morning" class="mt-2 rounded-[10px] bg-negative-soft px-3 py-2.5 text-[14px] font-medium text-negative">Only the night's slips. Do not add the morning's slips</p>
-            <p class="mt-1 text-[13px] text-secondary">{{ night ? "Each machine's reconciliation slip at closing. It covers the night only, since the morning reconciliation" : "Each machine's reconciliation slip" }}: SPAN is mada, then Visa, Mastercard and GCCNET totals</p>
+            <p v-if="night && morning" class="mt-2 rounded-[10px] bg-negative-soft px-3 py-2.5 text-[14px] font-medium text-negative">Only the night's reconciliation. Do not add the morning's reconciliation</p>
+            <p class="mt-1 text-[13px] text-secondary">{{ night ? "Each machine's reconciliation at closing. It covers the night only, since the morning reconciliation" : "Each machine's reconciliation" }}: SPAN is mada, then Visa, Mastercard and GCCNET totals</p>
             <div class="mt-4 space-y-3">
               <div v-for="(t, i) in input.terminals" :id="`machine-${i}`" :key="i"
                  class="rounded-xl bg-background/60 p-3 ring-1 ring-line sm:p-4">
@@ -337,7 +337,7 @@ const headCls = "flex items-baseline gap-3";
                   </label>
                   <label class="flex min-w-0 flex-1 flex-col gap-1.5">
                     <span class="text-[13px] text-secondary">Machine TID</span>
-                    <input :id="`tid-${i}`" v-model="t.tid" inputmode="numeric" maxlength="20" placeholder="From the slip"
+                    <input :id="`tid-${i}`" v-model="t.tid" inputmode="numeric" maxlength="20" placeholder="From the reconciliation"
                       class="num h-11 w-full rounded-[10px] border border-line-strong bg-card px-3 outline-none transition-[border-color,box-shadow] placeholder:font-sans placeholder:text-muted/60 focus:border-accent focus:shadow-[0_0_0_3px_var(--accent-soft)]" />
                   </label>
                   <button v-if="input.terminals.length > 1" type="button" class="press grid size-11 place-items-center rounded-[10px] text-muted hover:bg-raised hover:text-negative"
@@ -406,7 +406,7 @@ const headCls = "flex items-baseline gap-3";
           </template>
           <div v-else class="rounded-2xl border border-dashed border-line-strong bg-card/60 px-5 py-6 text-sm text-secondary">
             <div class="font-medium text-foreground">Results after you submit</div>
-            <p class="mt-1">Enter the figures exactly as they are on the {{ report }}, the slips and in the drawer. The cash result is shown once the handover is submitted</p>
+            <p class="mt-1">Enter the figures exactly as they are on the {{ report }}, the card machine reconciliation and in the drawer. The cash result is shown once the handover is submitted</p>
           </div>
           <p v-if="error" class="mt-4 rounded-xl bg-negative-soft px-4 py-3 text-sm text-negative" role="alert">{{ error }}</p>
           <button v-if="canEnter" :disabled="busy || !loaded"
@@ -462,8 +462,8 @@ const headCls = "flex items-baseline gap-3";
               <div id="confirm-body" class="mt-2 space-y-2 text-[13px] text-secondary">
                 <p v-if="early" class="rounded-lg bg-warning-soft px-3 py-2 font-medium text-warning">It's {{ timeOf(Date.now()) }}, before closing. Only submit if this really is the night handover.</p>
                 <p class="rounded-lg bg-raised px-3 py-2 text-foreground"><span class="font-medium">{{ SHIFT_LABEL[shift] }} shift · {{ subtitle }}</span>. Is this the right day and shift?</p>
-                <p>Check the {{ report }} figures, every card machine slip and the cash count before you submit.</p>
-                <p v-if="night && morning" class="rounded-lg bg-negative-soft px-3 py-2 font-medium text-negative">Card slips and cash are the night's only, not the morning's. Otherwise the shift shows a big over.</p>
+                <p>Check the {{ report }} figures, every card machine reconciliation and the cash count before you submit.</p>
+                <p v-if="night && morning" class="rounded-lg bg-negative-soft px-3 py-2 font-medium text-negative">Card machine reconciliation and cash are the night's only, not the morning's. Otherwise the shift shows a big over.</p>
                 <p>The cash is <span class="font-medium text-foreground">cash sales only</span>, without the float or any deposit kept in the drawer.</p>
                 <p class="font-medium text-foreground">Once submitted, this handover can't be changed.</p>
                 <p>If you find a mistake later, you'll have to submit this shift again as a new handover. The one you submit now stays on record as it is.</p>
