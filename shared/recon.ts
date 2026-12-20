@@ -234,6 +234,62 @@ export function shiftFlags(t: ShiftTotals, s: Settings): Flag[] {
   }];
 }
 
+// ---- Entry checks: the mistakes stores have made, stopped before they are saved ----
+
+const amt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export interface EntryProblem { message: string; field: string }
+
+/**
+ * Figures that can't be right for one shift. Run by the form and again by the server.
+ * The margin is head office's high-variance threshold, so small slip differences never block.
+ */
+export function entryProblem(input: ShiftInput, shift: Shift, morning: ShiftTotals | null, s: Pick<Settings, "high">): EntryProblem | null {
+  const full = computeTotals(input);
+  const own = shift === "night" ? nightShare(full, morning) : full;
+  const margin = Math.max(s.high, 1);
+  const withMorning = shift === "night" && !!morning;
+  const whose = shift === "morning" ? "the morning's" : withMorning ? "the night's own" : "the whole day's";
+
+  if (full.gross <= 0) {
+    return { message: `Enter the sales from the ${shift === "night" ? "Z" : "X"} report`, field: "gross-dineIn" };
+  }
+  // the night typed the whole day's slips and cash: together they come to the full day's sales
+  if (withMorning && morning!.net > margin && Math.abs(own.terminal + own.cash - full.net) <= margin) {
+    return {
+      message: "These are the whole day's figures: your machine reconciliation and cash add up to the full day's sales. "
+        + "Enter only the night's own reconciliation and cash. The morning's are already counted",
+      field: "t0-mada",
+    };
+  }
+  // cards can't take more than was sold
+  if (own.terminal > own.net + margin) {
+    return {
+      message: `The machine reconciliation (${amt(own.terminal)}) is more than ${whose} sales (${amt(own.net)}). `
+        + (withMorning ? "Enter only the night's reconciliation, not the whole day's"
+          : shift === "morning" ? "Enter only this morning's reconciliation. Check the machine slips are for this morning only"
+          : "Check the machine slips and the Z report"),
+      field: "t0-mada",
+    };
+  }
+  // the online POS machine only takes the online POS's manual card payments
+  const onlineIdx = input.terminals.findIndex((t) => t.onlinePos);
+  const onlineMachine = onlineIdx < 0 ? 0 : terminalTotal(input.terminals[onlineIdx]);
+  const ownOnlineCard = Math.max(0, round(full.onlineCard - (withMorning ? morning!.onlineCard : 0)));
+  if (onlineMachine > ownOnlineCard + margin) {
+    return {
+      message: `The online POS machine has ${amt(onlineMachine)}, but this shift's online manual card payments are ${amt(ownOnlineCard)}. `
+        + "Enter the manual card payments from the report, or remove the online machine if it wasn't used",
+      field: `t${onlineIdx}-mada`,
+    };
+  }
+  // an empty drawer after cash sales is almost always a count that wasn't entered
+  if (own.cash <= 0 && own.expectedCash > margin) {
+    return { message: "Cash is 0. Count the drawer and enter this shift's cash sales", field: "cash" };
+  }
+  return null;
+}
+
 // ---- Deadlines (Asia/Riyadh, UTC+3, no DST) -------------------------------
 
 const RIYADH_OFFSET_MS = 3 * 3600_000;

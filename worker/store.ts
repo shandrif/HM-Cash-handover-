@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  APP_PAYMENTS, CHANNELS, COUNTED, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc, terminalTotal,
+  APP_PAYMENTS, CHANNELS, COUNTED, DELIVERY, TERMINAL_FIELDS, addDays, businessDateNow, computeTotals, deadlineUtc, entryProblem, terminalTotal,
   nightShare, round, type Channel, type Shift, type ShiftInput,
 } from "../shared/recon";
 import type { ShiftFormData, ShiftSlot, StoreToday } from "../shared/api";
@@ -142,6 +142,8 @@ storeRoutes.put("/submission", async (c) => {
   }
   const own = shift === "night" ? nightShare(t, morning) : t;
   const s = me.settings;
+  const problem = entryProblem(input, shift, morning, s);
+  if (problem) return c.json({ error: problem.message }, 400);
   if (Math.abs(own.cashDiff) > s.tolerance && !input.notes) {
     return c.json({ error: "Explain the difference in the notes before submitting" }, 400);
   }

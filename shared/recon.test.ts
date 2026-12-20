@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeTotals, defaultMachines, emptyInput, deadlineUtc, businessDateNow, shiftFlags, nightShare, addTotals, cleanSettings, DEFAULT_SETTINGS } from "./recon.ts";
+import { computeTotals, defaultMachines, emptyInput, deadlineUtc, businessDateNow, shiftFlags, nightShare, addTotals, cleanSettings, DEFAULT_SETTINGS, entryProblem } from "./recon.ts";
 
 function day(gross: [number, number, number], applePay: number, wallet: number, cash: number,
              dine: Partial<Record<string, number>>, drive: Partial<Record<string, number>>) {
@@ -146,4 +146,53 @@ test("every form starts with a dine-in and a drive-thru machine", () => {
   assert.equal(chan(defaultMachines([{ tid: "9", channel: "driveThru" }])), "dineIn,driveThru");
   assert.equal(chan(defaultMachines([{ tid: "1", channel: "driveThru" }, { tid: "2", channel: "dineIn" }, { tid: "3", channel: "driveThru" }])), "dineIn,driveThru,driveThru");
   assert.equal(chan(emptyInput([]).terminals), "dineIn,driveThru");
+});
+
+// ---- entry checks, from real handovers (store codes left out) ----
+function shift(dine: number, drive: number, dineM: number, driveM: number, cash: number, online?: { card: number; machine: number }) {
+  const i = emptyInput([{ tid: "", channel: "dineIn" }, { tid: "", channel: "driveThru" }]);
+  i.sales.dineIn.gross = dine; i.sales.driveThru.gross = drive;
+  i.terminals[0].mada = dineM; i.terminals[1].mada = driveM; i.cash = cash; i.cashier = "x";
+  if (online) {
+    i.onlinePos = { used: true, card: online.card }; i.sales.online.gross = online.card + 500;
+    i.terminals.push({ tid: "", channel: "dineIn", onlinePos: true, mada: online.machine, visa: 0, master: 0, gcc: 0, other: 0 });
+  }
+  return i;
+}
+const S = { high: 50 };
+
+test("entry check: the night types the whole day's reconciliation and cash", () => {
+  const m = computeTotals(shift(1240, 3504, 1040, 2588, 1125));
+  const p = entryProblem(shift(6107, 13340.6, 4719, 10307.6, 4421), "night", m, S);
+  assert.match(p!.message, /whole day's figures/);
+});
+
+test("entry check: the night types the whole day's reconciliation, cash left at 0", () => {
+  const m = computeTotals(shift(2114, 3247, 2000, 2860, 501));
+  const p = entryProblem(shift(6841, 10734, 5902, 9545, 0), "night", m, S);
+  assert.match(p!.message, /more than the night's own sales/);
+});
+
+test("entry check: the morning's reconciliation is more than its sales", () => {
+  const p = entryProblem(shift(895, 2022, 1700, 3518, 352), "morning", null, S);
+  assert.match(p!.message, /more than the morning's sales/);
+});
+
+test("entry check: online machine filled with no manual card payments", () => {
+  const p = entryProblem(shift(6841, 14853, 5271, 8158, 1550, { card: 0, machine: 5271 }), "night", null, S);
+  assert.match(p!.message, /online POS machine has 5,271.00/);
+});
+
+test("entry check: cash left at 0", () => {
+  const p = entryProblem(shift(1227, 3482, 1037, 3333, 0), "morning", null, S);
+  assert.equal(p!.field, "cash");
+});
+
+test("entry check: correct handovers pass, short or over", () => {
+  const m = computeTotals(shift(1240, 3504, 1040, 2588, 1125));
+  assert.equal(entryProblem(shift(1240, 3504, 1040, 2588, 1125), "morning", null, S), null);
+  assert.equal(entryProblem(shift(6107, 13340.6, 3679, 7719.6, 3296), "night", m, S), null);
+  assert.equal(entryProblem(shift(6107, 13340.6, 3679, 7719.6, 2000), "night", m, S), null); // short is still allowed
+  assert.equal(entryProblem(shift(2000, 3000, 1000, 2000, 1500, { card: 500, machine: 500 }), "morning", null, S), null);
+  assert.equal(entryProblem(shift(2000, 3000, 1000, 2000, 1500, { card: 500, machine: 498 }), "morning", null, S), null);
 });

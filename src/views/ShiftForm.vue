@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter, type Rout
 import { ArrowLeft, Check, Loader2, Lock, Plus, Trash2 } from "lucide-vue-next";
 import {
   CHANNEL_LABEL, CHANNEL_TERMINAL, COUNTED, TERMINAL_FIELDS,
-  addTotals, computeTotals, emptyInput, nightShare, shiftFlags, type Shift, type ShiftInput, type ShiftTotals, businessDateNow,
+  addTotals, computeTotals, emptyInput, nightShare, shiftFlags, type Shift, type ShiftInput, type ShiftTotals, businessDateNow, entryProblem,
 } from "@shared/recon";
 import type { ShiftFormData, SubmissionSummary } from "@shared/api";
 import { api, me, settings } from "@/lib/api";
@@ -194,6 +194,8 @@ async function submit(): Promise<boolean> {
   if (onlineOver.value) { error.value = "Manual card payments can't be more than the online POS total"; focus("online-card"); return false; }
   if (onlineSlipMissing.value) { error.value = "Enter the reconciliation of the mada machine used for the online POS orders"; focus(`t${onlineIdx.value}-mada`); return false; }
   if (onlineBelowMorning.value) { error.value = "Online POS manual card payments are lower than the morning's. Enter the full-day figure from the Z report"; focus("online-card"); return false; }
+  const problem = entryProblem(input.value, shift, night ? morning.value : null, settings.value);
+  if (problem) { error.value = problem.message; focus(problem.field); return false; }
   // the count is entered blind; only a mismatch beyond the tolerance is mentioned, never the amount
   if (needsNote.value) { error.value = "The cash count doesn't match. Count the drawer again; if it's right, explain the difference in the notes"; focus("notes"); return false; }
   if (!(await askConfirm())) return false;
