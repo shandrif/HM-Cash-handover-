@@ -287,6 +287,15 @@ export function entryProblem(input: ShiftInput, shift: Shift, morning: ShiftTota
   if (own.cash <= 0 && own.expectedCash > margin) {
     return { message: "Cash is 0. Count the drawer and enter this shift's cash sales", field: "cash" };
   }
+  // the night counted the morning's cash in with its own: it is over by the morning's cash.
+  // Skipped for a small morning count, where an ordinary difference could look the same
+  if (withMorning && morning!.cash > 2 * margin && Math.abs(own.cashDiff - morning!.cash) <= margin) {
+    return {
+      message: "The cash looks like the whole day's: it seems to include the morning's, which is already handed over. "
+        + "Count and enter only the night's own cash",
+      field: "cash",
+    };
+  }
   return null;
 }
 

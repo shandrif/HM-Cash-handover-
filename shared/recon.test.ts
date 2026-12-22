@@ -188,6 +188,18 @@ test("entry check: cash left at 0", () => {
   assert.equal(p!.field, "cash");
 });
 
+test("entry check: the night's cash includes the morning's, its reconciliation doesn't", () => {
+  const m = computeTotals(shift(1086, 4237, 800, 3290, 1233));
+  const night = (cash: number) => entryProblem(shift(2996, 12369.6, 1571, 6384.6, cash), "night", m, S);
+  assert.equal(night(3320)!.field, "cash"); // 2,087 of its own + the morning's 1,233
+  assert.match(night(3326)!.message, /only the night's own cash/); // counted, a few riyals over
+  assert.equal(night(2087), null);
+  assert.equal(night(2093), null);
+  assert.equal(night(2687), null); // over by something else is still allowed
+  const small = computeTotals(shift(1000, 0, 940, 0, 60)); // small morning cash: ordinary overs pass
+  assert.equal(entryProblem(shift(3000, 0, 1500, 0, 560), "night", small, S), null);
+});
+
 test("entry check: correct handovers pass, short or over", () => {
   const m = computeTotals(shift(1240, 3504, 1040, 2588, 1125));
   assert.equal(entryProblem(shift(1240, 3504, 1040, 2588, 1125), "morning", null, S), null);
