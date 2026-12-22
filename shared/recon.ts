@@ -254,6 +254,16 @@ export function entryProblem(input: ShiftInput, shift: Shift, morning: ShiftTota
   if (full.gross <= 0) {
     return { message: `Enter the sales from the ${shift === "night" ? "Z" : "X"} report`, field: "gross-dineIn" };
   }
+  // the mada amount typed again under Other cards
+  for (const [i, t] of input.terminals.entries()) {
+    const otherSchemes = round(n(t.visa) + n(t.master) + n(t.gcc));
+    if (n(t.other) > margin && (n(t.other) === n(t.mada) || round(n(t.other) + otherSchemes) === n(t.mada))) {
+      return {
+        message: `Other cards (${amt(t.other)}) repeats the mada amount on card machine ${i + 1}. Enter mada, Visa and Mastercard separately, and use Other cards only for cards not listed`,
+        field: `t${i}-other`,
+      };
+    }
+  }
   // the night typed the whole day's slips and cash: together they come to the full day's sales
   if (withMorning && morning!.net > margin && Math.abs(own.terminal + own.cash - full.net) <= margin) {
     return {
@@ -283,13 +293,25 @@ export function entryProblem(input: ShiftInput, shift: Shift, morning: ShiftTota
       field: `t${onlineIdx}-mada`,
     };
   }
+  // one machine's slips entered again as another machine
+  for (const [i, t] of input.terminals.entries()) {
+    if (terminalTotal(t) <= margin) continue;
+    const twin = input.terminals.findIndex((o, j) => j < i && TERMINAL_FIELDS.every(([k]) => n(o[k]) === n(t[k])));
+    if (twin >= 0) {
+      return {
+        message: `Card machines ${twin + 1} and ${i + 1} have exactly the same figures. Enter each machine's own reconciliation once, and leave a machine that wasn't used at 0`,
+        field: `t${i}-mada`,
+      };
+    }
+  }
   // an empty drawer after cash sales is almost always a count that wasn't entered
   if (own.cash <= 0 && own.expectedCash > margin) {
     return { message: "Cash is 0. Count the drawer and enter this shift's cash sales", field: "cash" };
   }
   // the night counted the morning's cash in with its own: it is over by the morning's cash.
+  // The night can have a difference of its own on top, so allow up to a tenth of the morning's cash.
   // Skipped for a small morning count, where an ordinary difference could look the same
-  if (withMorning && morning!.cash > 2 * margin && Math.abs(own.cashDiff - morning!.cash) <= margin) {
+  if (withMorning && morning!.cash > 2 * margin && Math.abs(own.cashDiff - morning!.cash) <= Math.max(margin, morning!.cash * 0.1)) {
     return {
       message: "The cash looks like the whole day's: it seems to include the morning's, which is already handed over. "
         + "Count and enter only the night's own cash",
