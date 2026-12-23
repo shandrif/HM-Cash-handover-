@@ -127,9 +127,10 @@ adminRoutes.get("/overview", async (c) => {
     }
 
     const own = flags.slice(before);
+    // the dots follow the last day on screen, which is today unless an earlier day was picked
     const today_ = Object.fromEntries(SHIFTS.map((shift) => {
-      const s = subs.find((x) => x.businessDate === today && x.shift === shift);
-      return [shift, s ? (s.late ? "late" : "done") : tracked(today) && deadlineUtc(today, shift) < now ? "missing" : "pending"];
+      const s = subs.find((x) => x.businessDate === to && x.shift === shift);
+      return [shift, s ? (s.late ? "late" : "done") : tracked(to) && deadlineUtc(to, shift) < now ? "missing" : "pending"];
     })) as StoreRow["today"];
 
     return {

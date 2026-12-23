@@ -22,7 +22,7 @@ const max = computed(() => {
 const varMax = computed(() => Math.max(settings.value.tolerance * 3, 1, ...props.items.map((d) => Math.abs(d.cashDiff))));
 const ticks = computed(() => [0, 0.25, 0.5, 0.75, 1].map((f) => f * max.value));
 const slot = computed(() => (width.value - PAD_L) / Math.max(1, props.items.length));
-const barW = computed(() => Math.max(4, Math.min(40, slot.value * 0.62)));
+const barW = computed(() => Math.max(1, Math.min(40, slot.value * 0.62)));
 const y = (v: number) => topH - (v / max.value) * topH;
 const varMid = topH + GAP_AXIS + VAR_H / 2;
 const vy = (v: number) => (Math.abs(v) / varMax.value) * (VAR_H / 2);

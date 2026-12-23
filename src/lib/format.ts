@@ -14,10 +14,9 @@ export const timeOf = (ms: number) =>
 export const dayLabel = (date: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
   new Intl.DateTimeFormat("en-GB", { ...opts, timeZone: "UTC" }).format(new Date(date + "T00:00:00Z"));
 export const rangeLabel = (from: string, to: string) => {
-  if (from === to) return dayLabel(from, { weekday: "long", day: "numeric", month: "long" });
-  const a = new Date(from + "T00:00:00Z"), b = new Date(to + "T00:00:00Z");
-  const sameMonth = a.getUTCMonth() === b.getUTCMonth();
-  return `${dayLabel(from, sameMonth ? { day: "numeric" } : { day: "numeric", month: "short" })} – ${dayLabel(to, { day: "numeric", month: "short", year: "numeric" })}`;
+  if (from === to) return dayLabel(from, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const sameMonth = from.slice(0, 7) === to.slice(0, 7), sameYear = from.slice(0, 4) === to.slice(0, 4);
+  return `${dayLabel(from, sameMonth ? { day: "numeric" } : { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" })} – ${dayLabel(to, { day: "numeric", month: "short", year: "numeric" })}`;
 };
 
 export function countdown(ms: number) {

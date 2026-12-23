@@ -95,6 +95,7 @@ export interface StoreRow extends StoreOps {
   shifts: number;
   flags: number;
   highFlags: number;
+  /** each shift's status on the last day of the range (`to`) */
   today: Record<Shift, "done" | "late" | "pending" | "missing">;
 }
 

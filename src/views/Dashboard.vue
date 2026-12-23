@@ -8,6 +8,7 @@ import { api, settings } from "@/lib/api";
 import { dayLabel, money0, pct, rangeLabel, SHIFT_LABEL, signed } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import AdminHeader from "@/components/AdminHeader.vue";
+import DatePicker from "@/components/DatePicker.vue";
 import Segmented from "@/components/Segmented.vue";
 import NumberTicker from "@/components/inspira/NumberTicker.vue";
 import BlurReveal from "@/components/inspira/BlurReveal.vue";
@@ -19,22 +20,27 @@ const route = useRoute();
 const router = useRouter();
 
 // ---- period and ops-structure filters (kept in the URL so a view can be shared) ----
-type Period = "today" | "7d" | "30d" | "month";
+type Period = "today" | "yesterday" | "7d" | "30d" | "month";
 type Dim = "region" | "rom" | "areaManager" | "city";
 type GroupBy = "store" | Dim;
 
 const q = (k: string) => (typeof route.query[k] === "string" ? (route.query[k] as string) : "");
 // the test store is never mixed into the real figures: it can only be looked at on its own
 const testView = ref(q("test") === "1");
-const period = ref<Period>((["today", "7d", "30d", "month"].includes(q("period")) ? q("period") : "7d") as Period);
+// dates picked on the calendar; null while a preset such as "Last 7 days" is on
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && s <= businessDateNow();
+const picked = ref<{ from: string; to: string } | null>(
+  isDay(q("from")) && isDay(q("to")) && q("from") <= q("to") ? { from: q("from"), to: q("to") } : null);
+const period = ref<Period>((["today", "yesterday", "7d", "30d", "month"].includes(q("period")) ? q("period") : "7d") as Period);
 const filters = ref<Record<Dim, string>>({ region: q("region"), rom: q("rom"), areaManager: q("am"), city: q("city") });
 const groupBy = ref<GroupBy>((["store", "region", "rom", "areaManager", "city"].includes(q("group")) ? q("group") : "store") as GroupBy);
 const search = ref("");
 
 const periods = [
   { value: "today" as const, label: "Today" },
-  { value: "7d" as const, label: "7 days" },
-  { value: "30d" as const, label: "30 days" },
+  { value: "yesterday" as const, label: "Yesterday" },
+  { value: "7d" as const, label: "Last 7 days" },
+  { value: "30d" as const, label: "Last 30 days" },
   { value: "month" as const, label: "This month" },
 ];
 const dims: { key: Dim; label: string; plural: string }[] = [
@@ -52,16 +58,27 @@ const groupOptions = [
 ];
 
 const range = computed(() => {
+  if (picked.value) return picked.value;
   const to = businessDateNow();
+  if (period.value === "yesterday") return { from: addDays(to, -1), to: addDays(to, -1) };
   const from = period.value === "today" ? to : period.value === "7d" ? addDays(to, -6)
     : period.value === "30d" ? addDays(to, -29) : to.slice(0, 8) + "01";
   return { from, to };
 });
+const oneDay = computed(() => range.value.from === range.value.to);
+/** The day the morning/night dots are for: the last day on screen */
+const statusDay = computed(() => range.value.to === businessDateNow() ? "today" : dayLabel(range.value.to, { day: "numeric", month: "short" }));
+function pickPreset(value: string) {
+  picked.value = null;
+  period.value = value as Period;
+}
 
 const data = ref<Overview | null>(null);
 const loading = ref(false);
 const error = ref("");
+let latest = 0; // stepping through days quickly: only the last request may fill the page
 async function load() {
+  const mine = ++latest;
   loading.value = true;
   error.value = "";
   const p = new URLSearchParams({ from: range.value.from, to: range.value.to });
@@ -71,15 +88,19 @@ async function load() {
   if (f.rom) p.set("rom", f.rom);
   if (f.areaManager) p.set("am", f.areaManager);
   if (f.city) p.set("city", f.city);
-  try { data.value = await api<Overview>(`/admin/overview?${p}`); }
-  catch (e: any) { error.value = e.message; }
-  finally { loading.value = false; }
+  try {
+    const res = await api<Overview>(`/admin/overview?${p}`);
+    if (mine === latest) data.value = res;
+  }
+  catch (e: any) { if (mine === latest) error.value = e.message; }
+  finally { if (mine === latest) loading.value = false; }
 }
 watch([range, filters, testView], load, { immediate: true, deep: true });
-watch([period, filters, groupBy, testView], () => {
+watch([picked, period, filters, groupBy, testView], () => {
   const f = filters.value;
   router.replace({ query: Object.fromEntries(Object.entries({
-    period: period.value === "7d" ? "" : period.value, group: groupBy.value === "store" ? "" : groupBy.value,
+    from: picked.value?.from, to: picked.value?.to,
+    period: picked.value || period.value === "7d" ? "" : period.value, group: groupBy.value === "store" ? "" : groupBy.value,
     region: f.region, rom: f.rom, am: f.areaManager, city: f.city, test: testView.value ? "1" : "",
   }).filter(([, v]) => v)) });
 }, { deep: true });
@@ -182,17 +203,17 @@ function openRow(r: Row) {
 // ---- chart ------------------------------------------------------------------------
 const chartItems = computed<ChartItem[]>(() => {
   if (!data.value) return [];
-  if (period.value === "today") {
+  if (oneDay.value) {
     return [...rows.value].sort((a, b) => b.net - a.net).slice(0, 30).map((r) => ({
       key: r.key, label: r.code || r.name.split(" ")[0], sub: r.code ? `${r.code} ${r.name}` : r.name,
       net: r.net, cash: r.cash, card: r.card, cashDiff: r.cashDiff,
     }));
   }
   return data.value.days.map((d) => ({
-    key: d.date, label: dayLabel(d.date, { day: "numeric" }), sub: dayLabel(d.date, { weekday: "long", day: "numeric", month: "short" }), ...d,
+    key: d.date, label: dayLabel(d.date, range.value.from.slice(0, 7) === range.value.to.slice(0, 7) ? { day: "numeric" } : { day: "numeric", month: "short" }), sub: dayLabel(d.date, { weekday: "long", day: "numeric", month: "short" }), ...d,
   }));
 });
-const chartTitle = computed(() => period.value !== "today" ? "Daily sales by payment"
+const chartTitle = computed(() => !oneDay.value ? "Daily sales by payment"
   : groupBy.value === "store" ? (rows.value.length > 30 ? "Top 30 stores by sales" : "Sales by store")
   : `Sales by ${groupOptions.find((g) => g.value === groupBy.value)!.label.toLowerCase()}`);
 
@@ -231,13 +252,14 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
               title="Generated history for testing. Clear it before go-live">Demo data</span>
           </h1>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <button class="press grid size-9 place-items-center rounded-lg text-secondary hover:bg-raised hover:text-foreground" aria-label="Refresh" @click="load">
             <RefreshCw :class="cn('size-4', loading && 'animate-spin')" :stroke-width="1.5" />
           </button>
           <button :class="cn('press h-9 rounded-lg px-3 text-sm', testView ? 'bg-warning-soft font-medium text-warning' : 'text-secondary hover:bg-raised hover:text-foreground')"
             :aria-pressed="testView" @click="testView = !testView">{{ testView ? "Back to real stores" : "Test store" }}</button>
-          <Segmented v-model="period" :options="periods" />
+          <DatePicker class="order-first sm:order-none" :from="range.from" :to="range.to" :today="businessDateNow()" :presets="periods" :preset="picked ? '' : period"
+            @pick="(from, to) => (picked = { from, to })" @preset="pickPreset" />
         </div>
       </section>
 
@@ -266,7 +288,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
           <div class="mt-3 flex items-center gap-1 text-xs text-secondary">
             <template v-if="netChange != null">
               <component :is="netChange >= 0 ? ArrowUp : ArrowDown" :class="cn('size-3.5', netChange >= 0 ? 'text-positive' : 'text-negative')" :stroke-width="1.5" />
-              <span class="num">{{ pct(Math.abs(netChange)) }}</span> vs previous {{ period === "today" ? "day" : "period" }}
+              <span class="num">{{ pct(Math.abs(netChange)) }}</span> vs previous {{ oneDay ? "day" : "period" }}
             </template>
             <template v-else>&nbsp;</template>
           </div>
@@ -343,7 +365,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
                 class="h-9 w-56 rounded-lg border border-line-strong bg-card pr-3 pl-8 text-sm outline-none placeholder:text-muted/70 focus:border-accent" />
             </label>
             <span v-if="groupBy === 'store'" class="hidden items-center gap-3 text-xs text-secondary sm:flex">
-              Today
+              <span class="first-letter:uppercase">{{ statusDay }}</span>
               <span class="flex items-center gap-1"><span class="size-2 rounded-full bg-accent" />in</span>
               <span class="flex items-center gap-1"><span class="size-2 rounded-full bg-warning" />late</span>
               <span class="flex items-center gap-1"><span class="size-2 rounded-full bg-negative" />missing</span>
@@ -368,14 +390,14 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
               <tr v-for="r in sorted" :key="r.key" class="cursor-pointer transition-colors hover:bg-raised/60" @click="openRow(r)">
                 <td class="py-3 pr-3 pl-6">
                   <span class="flex items-center gap-3">
-                    <span v-if="r.today" class="flex shrink-0 gap-1" :title="`Morning: ${statusText[r.today.morning]} · Night: ${statusText[r.today.night]}`">
+                    <span v-if="r.today" class="flex shrink-0 gap-1" :title="`${statusDay}, morning: ${statusText[r.today.morning]} · Night: ${statusText[r.today.night]}`">
                       <span :class="cn('size-2 rounded-full', statusDot[r.today.morning])" />
                       <span :class="cn('size-2 rounded-full', statusDot[r.today.night])" />
                     </span>
                     <span class="min-w-0">
                       <span v-if="r.code" class="num mr-2 text-xs text-muted">{{ r.code }}</span>
                       <span class="font-medium">{{ r.name }}</span>
-                      <span v-if="!r.id" class="ml-2 text-xs text-muted">{{ r.stores }} {{ r.stores === 1 ? "store" : "stores" }}<span v-if="r.missingToday" class="text-negative"> · {{ r.missingToday }} missing today</span></span>
+                      <span v-if="!r.id" class="ml-2 text-xs text-muted">{{ r.stores }} {{ r.stores === 1 ? "store" : "stores" }}<span v-if="r.missingToday" class="text-negative"> · {{ r.missingToday }} missing {{ statusDay }}</span></span>
                     </span>
                   </span>
                 </td>
@@ -414,7 +436,7 @@ const selectCls = "h-9 min-w-0 max-w-full appearance-none truncate rounded-lg bo
               </span>
               <span class="mt-1 block truncate text-xs text-muted">
                 <template v-if="r.id">{{ r.city }} · {{ r.areaManager }}</template>
-                <template v-else>{{ r.stores }} stores<span v-if="r.missingToday" class="text-negative"> · {{ r.missingToday }} missing today</span></template>
+                <template v-else>{{ r.stores }} stores<span v-if="r.missingToday" class="text-negative"> · {{ r.missingToday }} missing {{ statusDay }}</span></template>
               </span>
               <span class="mt-2 flex items-center justify-between gap-2 text-xs text-secondary">
                 <span class="num">Cash {{ pct(r.cashShare) }}</span>

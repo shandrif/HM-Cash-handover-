@@ -50,6 +50,9 @@ Admins set every threshold on the **Thresholds** page, and they are stored in D1
 | Cash share dropped | A day's cash share is below a set fraction of the store's 14-day average, and at least a set number of points lower |
 | Submitted late / Not submitted | Night against 02:00; a morning is only missing if not handed over by closing |
 
+The overview opens on the last 7 days. The calendar picks any single day or a date range, and the arrows
+beside it step one day (or one range) at a time.
+
 The dashboard can be filtered by region, ROM, area manager and city. Rows can be grouped by store,
 area manager, ROM, city or region, and every column sorts.
 
