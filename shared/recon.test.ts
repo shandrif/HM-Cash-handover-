@@ -83,6 +83,33 @@ test("night didn't use the online POS: the morning's manual cards are carried, t
   assert.equal(night.cashDiff, 0); // 2,000 − 1,300 = 700 counted
 });
 
+test("employee drinks come off sales on their own line, not as returns", () => {
+  const i = emptyInput([]);
+  // X report 21 Dec 2026: total sale 3,376.00 includes 720.00 employee drinks; the real return is 14.00
+  i.sales.dineIn = { gross: 3376, returns: 14, employeeDrinks: 720 };
+  i.sales.driveThru.gross = 5610;
+  i.terminals[0].mada = 2155.5; i.terminals[1].mada = 5018; i.cash = 1075;
+  const m = computeTotals(i);
+  assert.deepEqual([m.gross, m.returns, m.employeeDrinks, m.net], [8986, 14, 720, 8252]);
+  assert.equal(m.cashDiff, -3.5);
+  assert.equal(entryProblem(i, "morning", null, { high: 50 }), null);
+  // typed under returns as well
+  i.sales.dineIn.returns = 734;
+  assert.equal(entryProblem(i, "morning", null, { high: 50 })!.field, "ret-dineIn");
+
+  // night: the Z report has the full day's 900, of which 180 are the night's
+  const z = emptyInput([]);
+  z.sales.dineIn = { gross: 5000, returns: 14, employeeDrinks: 900 };
+  z.sales.driveThru.gross = 10000;
+  z.terminals[0].mada = 5000; z.cash = 834;
+  const n = nightShare(computeTotals(z), m);
+  assert.deepEqual([n.returns, n.employeeDrinks, n.net, n.cashDiff], [0, 180, 5834, 0]);
+  assert.equal(addTotals(m, n).employeeDrinks, 900);
+  assert.equal(entryProblem(z, "night", m, { high: 50 }), null);
+  z.sales.dineIn.employeeDrinks = 180; // only the night's
+  assert.equal(entryProblem(z, "night", m, { high: 50 })!.field, "drinks-dineIn");
+});
+
 test("deadlines in Riyadh time: night 02:00; the morning has none and closes with the day", () => {
   assert.equal(new Date(deadlineUtc("2026-12-13", "morning")).toISOString(), "2026-12-13T23:00:00.000Z");
   assert.equal(new Date(deadlineUtc("2026-12-13", "night")).toISOString(), "2026-12-13T23:00:00.000Z");

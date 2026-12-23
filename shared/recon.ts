@@ -1,5 +1,6 @@
 // Cash handover reconciliation, per shift.
 //   Sales          = Dine in + Drive thru − their returns   (morning: X report; night: Z report − morning)
+//                    − employee drinks, at stores that ring them up on the till (nobody pays for them)
 //                    + manual card payments taken on the online POS, when it was used for dine-in orders
 //   Card recon     = what the mada machines settled, by card type
 //   Expected cash  = sales − card recon
@@ -62,7 +63,8 @@ export interface TerminalRecon extends Record<TerminalKey, number> {
 }
 
 export interface ShiftInput {
-  sales: Record<Channel, { gross: number; returns: number }>;
+  /** employeeDrinks: inside gross on the report, but never paid for; missing on handovers made before it was asked */
+  sales: Record<Channel, { gross: number; returns: number; employeeDrinks?: number }>;
   delivery: Record<DeliveryKey, number>;
   app: Record<AppKey, number>;
   terminals: TerminalRecon[];
@@ -76,8 +78,9 @@ export interface ShiftInput {
 export interface ShiftTotals {
   gross: number; // dine in + drive thru
   returns: number; // dine in + drive thru
+  employeeDrinks: number; // dine in + drive thru; 0 at stores without the option
   onlineCard: number; // manual card payments on the online POS
-  net: number; // gross − returns + onlineCard: the sales cash and cards have to add up to
+  net: number; // gross − returns − employeeDrinks + onlineCard: the sales cash and cards have to add up to
   online: number; // online POS total, reference only
   delivery: number; // record only
   app: number; // record only
@@ -98,15 +101,17 @@ export function terminalTotal(t: TerminalRecon) {
 export function computeTotals(i: ShiftInput): ShiftTotals {
   const gross = sum(COUNTED.map((c) => i.sales[c].gross));
   const returns = sum(COUNTED.map((c) => i.sales[c].returns));
+  const employeeDrinks = sum(COUNTED.map((c) => n(i.sales[c].employeeDrinks)));
   const used = !!i.onlinePos?.used;
   const onlineCard = used ? round(n(i.onlinePos.card)) : 0;
-  const net = round(gross - returns + onlineCard);
+  const net = round(gross - returns - employeeDrinks + onlineCard);
   const terminal = sum(i.terminals.map(terminalTotal));
   const expectedCash = round(net - terminal);
   const cash = round(n(i.cash));
   return {
     gross,
     returns,
+    employeeDrinks,
     onlineCard,
     net,
     online: used ? round(n(i.sales.online.gross)) : 0,
@@ -131,8 +136,8 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
     Object.fromEntries(keys.map(([k]) => [k, 0])) as Record<K, number>;
   return {
     sales: {
-      dineIn: { gross: 0, returns: 0 },
-      driveThru: { gross: 0, returns: 0 },
+      dineIn: { gross: 0, returns: 0, employeeDrinks: 0 },
+      driveThru: { gross: 0, returns: 0, employeeDrinks: 0 },
       online: { gross: 0, returns: 0 },
     },
     delivery: zeros(DELIVERY),
@@ -151,9 +156,9 @@ export function emptyInput(terminals: { tid: string; channel: Channel }[]): Shif
 // cash was handed over. So only the sales lines have the morning taken off.
 
 const TOTAL_KEYS = [
-  "gross", "returns", "onlineCard", "net", "online", "delivery", "app", "terminal", "cash", "expectedCash", "cashDiff",
+  "gross", "returns", "employeeDrinks", "onlineCard", "net", "online", "delivery", "app", "terminal", "cash", "expectedCash", "cashDiff",
 ] as const satisfies readonly (keyof ShiftTotals)[];
-const SALES_KEYS = ["gross", "returns", "onlineCard", "net", "online", "delivery", "app"] as const;
+const SALES_KEYS = ["gross", "returns", "employeeDrinks", "onlineCard", "net", "online", "delivery", "app"] as const;
 
 /** The night shift's own figures, from what the night form holds and the morning's handover. */
 export function nightShare(entered: ShiftTotals, morning: ShiftTotals | null): ShiftTotals {
@@ -253,6 +258,20 @@ export function entryProblem(input: ShiftInput, shift: Shift, morning: ShiftTota
 
   if (full.gross <= 0) {
     return { message: `Enter the sales from the ${shift === "night" ? "Z" : "X"} report`, field: "gross-dineIn" };
+  }
+  // the Z report's employee drinks cover the full day, so they can't be below the morning's
+  if (withMorning && full.employeeDrinks + 0.005 < morning!.employeeDrinks) {
+    return {
+      message: `Employee drinks (${amt(full.employeeDrinks)}) are lower than the morning's (${amt(morning!.employeeDrinks)}). Enter the full-day figure from the Z report`,
+      field: "drinks-dineIn",
+    };
+  }
+  // employee drinks typed under returns as well: taken off twice, so the shift is over by exactly that much
+  if (full.employeeDrinks > margin && full.returns + 0.005 >= full.employeeDrinks && Math.abs(own.cashDiff - full.employeeDrinks) <= margin) {
+    return {
+      message: `The employee drinks (${amt(full.employeeDrinks)}) seem to be in Total return as well. Enter only real returns there`,
+      field: "ret-dineIn",
+    };
   }
   // the mada amount typed again under Other cards
   for (const [i, t] of input.terminals.entries()) {

@@ -53,6 +53,7 @@ const stateText = computed(() => ({
       <dl class="num mt-5 space-y-2 text-[13px]">
         <div class="flex justify-between"><dt class="text-secondary">{{ day ? "Night: dine in + drive thru" : "Dine in + drive thru" }}</dt><dd>{{ money(totals.gross) }}</dd></div>
         <div class="flex justify-between text-secondary"><dt>− Returns</dt><dd>{{ money(totals.returns) }}</dd></div>
+        <div v-if="totals.employeeDrinks" class="flex justify-between text-secondary"><dt>− Employee drinks</dt><dd>{{ money(totals.employeeDrinks) }}</dd></div>
         <div v-if="totals.onlineCard" class="flex justify-between text-secondary"><dt>+ Online POS manual cards</dt><dd>{{ money(totals.onlineCard) }}</dd></div>
         <div class="flex justify-between text-secondary"><dt>− Card machines</dt><dd>{{ money(totals.terminal) }}</dd></div>
         <div class="flex justify-between border-t border-dashed border-line-strong pt-2"><dt>Expected cash</dt><dd>{{ money(totals.expectedCash) }}</dd></div>

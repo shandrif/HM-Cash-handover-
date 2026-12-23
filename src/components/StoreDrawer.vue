@@ -102,7 +102,7 @@ const totals = computed(() => {
                             <div class="mb-1.5 font-sans text-xs text-muted">{{ s.shift === "night" ? "Z report, full day, by channel" : "X report by channel" }}</div>
                             <div v-for="(v, ch) in subs[s.id].input.sales" :key="ch" class="flex justify-between py-0.5">
                               <span class="font-sans text-secondary">{{ CHANNEL_LABEL[ch] }}</span>
-                              <span>{{ money(v.gross - v.returns) }}<span v-if="v.returns" class="text-muted"> ({{ money(v.returns) }} ret.)</span></span>
+                              <span>{{ money(v.gross - v.returns - (v.employeeDrinks ?? 0)) }}<span v-if="v.returns" class="text-muted"> ({{ money(v.returns) }} ret.)</span><span v-if="v.employeeDrinks" class="text-muted"> ({{ money(v.employeeDrinks) }} employee drinks)</span></span>
                             </div>
                           </div>
                           <div v-for="t in subs[s.id].input.terminals" :key="t.tid">

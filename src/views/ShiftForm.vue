@@ -64,6 +64,7 @@ onMounted(async () => {
     else if (night) carryMorningOnline();
     if (night && r.input) nightOnline.value = !!r.input.onlinePos?.used
       && (r.input.onlinePos.card > (r.morning?.onlineCard ?? 0) + 0.005 || r.input.terminals.some((t) => t.onlinePos && TERMINAL_FIELDS.some(([k]) => Number(t[k]) > 0)));
+    if (r.input) for (const ch of COUNTED) input.value.sales[ch].employeeDrinks ??= 0; // handovers made before the option
     existing.value = r.summary;
     editable.value = r.editable;
     deadline.value = r.deadline;
@@ -307,12 +308,16 @@ const headCls = "flex items-baseline gap-3";
           <section :class="sectionCls">
             <div :class="headCls"><span class="num text-xs text-muted">01</span><h2 class="font-medium">{{ scope }} sales from the {{ report }}</h2></div>
             <p class="mt-1 text-[13px] text-secondary">Copy Total Sale and Total Return from each terminal's {{ report }}</p>
+            <p v-if="store.employeeDrinks" class="mt-3 rounded-[10px] bg-warning-soft px-3 py-2.5 text-[13px] text-warning">
+              <span class="font-semibold">Employee drinks have their own box.</span> Copy the Employee Drink sale from the {{ report }}{{ night ? ", full day" : "" }}. Do not add it to Total return, and do not take it off Total sale
+            </p>
             <div class="mt-4 space-y-3">
               <div v-for="ch in COUNTED" :key="ch"
-                class="grid grid-cols-2 gap-3 sm:grid-cols-[120px_1fr_1fr] sm:items-end">
+                :class="cn('grid grid-cols-2 gap-3 sm:items-end', store.employeeDrinks ? 'sm:grid-cols-[120px_1fr_1fr_1fr]' : 'sm:grid-cols-[120px_1fr_1fr]')">
                 <span class="col-span-2 text-sm font-medium sm:col-span-1 sm:pb-2">{{ CHANNEL_LABEL[ch] }}<span class="block text-xs font-normal text-muted">{{ CHANNEL_TERMINAL[ch] }}</span></span>
                 <MoneyInput :id="`gross-${ch}`" v-model="input.sales[ch].gross" label="Total sale" />
                 <MoneyInput :id="`ret-${ch}`" v-model="input.sales[ch].returns" label="Total return" />
+                <MoneyInput v-if="store.employeeDrinks" :id="`drinks-${ch}`" v-model="input.sales[ch].employeeDrinks!" label="Employee drinks" class="col-span-2 sm:col-span-1" />
               </div>
             </div>
             <!-- online POS used for dine-in: only its manual card payments count, so the slips still tally -->

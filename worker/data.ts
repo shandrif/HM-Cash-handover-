@@ -7,30 +7,31 @@ import {
 import type { StoreInfo, SubmissionSummary } from "../shared/api";
 
 export interface StoreRowDb {
-  id: number; code: string; name: string; city: string; region: string; area_manager: string; rom: string; terminals: string; test?: number;
+  id: number; code: string; name: string; city: string; region: string; area_manager: string; rom: string; terminals: string; test?: number; employee_drinks?: number;
 }
 
-export const STORE_COLS = "id, code, name, city, region, area_manager, rom, terminals, test";
+export const STORE_COLS = "id, code, name, city, region, area_manager, rom, terminals, test, employee_drinks";
 
 export const toStore = (r: StoreRowDb): StoreInfo => ({
   id: r.id, code: r.code, name: r.name, city: r.city, region: r.region, areaManager: r.area_manager, rom: r.rom,
   terminals: JSON.parse(r.terminals) as { tid: string; channel: Channel; onlinePos?: boolean }[],
   test: !!r.test,
+  employeeDrinks: !!r.employee_drinks,
 });
 
 export interface SubRowDb {
   id: number; store_id: number; business_date: string; shift: Shift;
-  gross: number; returns: number; online_card: number; net: number; online: number; delivery: number; app: number; terminal: number;
+  gross: number; returns: number; employee_drinks: number; online_card: number; net: number; online: number; delivery: number; app: number; terminal: number;
   cash: number; expected_cash: number; cash_diff: number;
   submitted_at: number; late: number; cashier: string; version: number; current: number; replaced_at: number | null;
 }
 
 /** Columns needed for summaries: no JSON payload, so large ranges stay cheap. */
-export const SUM_COLS = `s.id, s.store_id, s.business_date, s.shift, s.gross, s.returns, s.online_card, s.net, s.online, s.delivery, s.app,
+export const SUM_COLS = `s.id, s.store_id, s.business_date, s.shift, s.gross, s.returns, s.employee_drinks, s.online_card, s.net, s.online, s.delivery, s.app,
   s.terminal, s.cash, s.expected_cash, s.cash_diff, s.submitted_at, s.late, s.cashier, s.version, s.current, s.replaced_at`;
 
 export const totalsOf = (r: SubRowDb): ShiftTotals => ({
-  gross: r.gross, returns: r.returns, onlineCard: r.online_card ?? 0, net: r.net, online: r.online, delivery: r.delivery, app: r.app,
+  gross: r.gross, returns: r.returns, employeeDrinks: r.employee_drinks ?? 0, onlineCard: r.online_card ?? 0, net: r.net, online: r.online, delivery: r.delivery, app: r.app,
   terminal: r.terminal, cash: r.cash, expectedCash: r.expected_cash, cashDiff: r.cash_diff,
 });
 

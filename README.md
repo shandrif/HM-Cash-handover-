@@ -25,6 +25,10 @@ Cash variance         = that shift's counted cash − its expected cash
 Whole day variance    = morning variance + night variance, shown at closing with the split by shift
 ```
 
+Some stores ring employee drinks up on the till. They are inside Total Sale but nobody pays for them, so
+those stores get an **Employee drinks** box, which is taken off sales and kept apart from returns. Turn it on with
+`UPDATE stores SET employee_drinks = 1 WHERE code = '...'`.
+
 Only the online POS's manual card payments count: they are on the card machine slips, so the
 reconciliation still tallies. The online POS total is kept for reference; online app payments never count.
 

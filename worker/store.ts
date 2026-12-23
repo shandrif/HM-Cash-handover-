@@ -17,13 +17,14 @@ const num = (v: unknown) => {
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
 /** Keep only known fields, coerce numbers; never trust the client's shape. */
-function cleanInput(raw: any): ShiftInput {
+function cleanInput(raw: any, employeeDrinks: boolean): ShiftInput {
   const pick = (src: any, keys: readonly (readonly [string, string])[]) =>
     Object.fromEntries(keys.map(([k]) => [k, num(src?.[k])])) as any;
   const terminals = Array.isArray(raw?.terminals) ? raw.terminals.slice(0, 8) : [];
   return {
     sales: Object.fromEntries(
-      CHANNELS.map((c) => [c, { gross: num(raw?.sales?.[c]?.gross), returns: c === "online" ? 0 : num(raw?.sales?.[c]?.returns) }]),
+      CHANNELS.map((c) => [c, { gross: num(raw?.sales?.[c]?.gross), returns: c === "online" ? 0 : num(raw?.sales?.[c]?.returns),
+        ...(employeeDrinks && c !== "online" ? { employeeDrinks: num(raw?.sales?.[c]?.employeeDrinks) } : {}) }]),
     ) as ShiftInput["sales"],
     delivery: pick(raw?.delivery, DELIVERY),
     app: pick(raw?.app, APP_PAYMENTS),
@@ -101,7 +102,7 @@ storeRoutes.put("/submission", async (c) => {
   const date = body?.date;
   const shift = body?.shift as Shift;
   if (!isDate(date) || !SHIFTS.includes(shift)) return c.json({ error: "Bad request" }, 400);
-  const input = cleanInput(body.input);
+  const input = cleanInput(body.input, !!store.employeeDrinks);
   if (!input.cashier) return c.json({ error: "Add the name of the person handing over" }, 400);
 
   const now = Date.now();
@@ -155,10 +156,10 @@ storeRoutes.put("/submission", async (c) => {
     // the earlier handover stays exactly as it was, only marked as replaced
     ...(existing ? [c.env.DB.prepare("UPDATE submissions SET current = 0, replaced_at = ? WHERE id = ? AND current = 1").bind(now, existing.id)] : []),
     c.env.DB.prepare(
-      `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, online_card, net, online, delivery, app, pos_card, terminal, cash,
+      `INSERT INTO submissions (store_id, business_date, shift, data, gross, returns, employee_drinks, online_card, net, online, delivery, app, pos_card, terminal, cash,
          expected_cash, cash_diff, card_diff, cashier, submitted_at, submitted_by, late, version, current)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1)`,
-    ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.onlineCard, t.net, t.online, t.delivery, t.app, t.terminal,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1)`,
+    ).bind(store.id, date, shift, JSON.stringify(input), t.gross, t.returns, t.employeeDrinks, t.onlineCard, t.net, t.online, t.delivery, t.app, t.terminal,
       t.cash, own.expectedCash, own.cashDiff, input.cashier, now, me.id, late, (existing?.version ?? 0) + 1),
     // remember the store's card machines for next time
     c.env.DB.prepare("UPDATE stores SET terminals = ? WHERE id = ?").bind(JSON.stringify(machines), store.id),

@@ -22,6 +22,8 @@ export interface StoreInfo extends StoreOps {
   code: string;
   name: string;
   terminals: { tid: string; channel: Channel; onlinePos?: boolean }[];
+  /** rings employee drinks up on the till, so the form asks for them */
+  employeeDrinks?: boolean;
   /** a test store: never part of the real figures */
   test?: boolean;
 }
