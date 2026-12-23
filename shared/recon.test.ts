@@ -188,6 +188,38 @@ test("entry check: cash left at 0", () => {
   assert.equal(p!.field, "cash");
 });
 
+test("entry check: the night's cash includes the morning's, its reconciliation doesn't", () => {
+  const m = computeTotals(shift(1086, 4237, 800, 3290, 1233));
+  const night = (cash: number) => entryProblem(shift(2996, 12369.6, 1571, 6384.6, cash), "night", m, S);
+  assert.equal(night(3320)!.field, "cash"); // 2,087 of its own + the morning's 1,233
+  assert.match(night(3326)!.message, /only the night's own cash/); // counted, a few riyals over
+  assert.equal(night(2087), null);
+  assert.equal(night(2093), null);
+  assert.equal(night(2687), null); // over by something else is still allowed
+  const small = computeTotals(shift(1000, 0, 940, 0, 60)); // small morning cash: ordinary overs pass
+  assert.equal(entryProblem(shift(3000, 0, 1500, 0, 560), "night", small, S), null);
+});
+
+test("entry check: the night's cash includes the morning's, and the night is short on its own", () => {
+  const m = computeTotals(shift(1269, 4510, 1183, 3941, 805));
+  assert.equal(entryProblem(shift(3521, 10399, 5086, 1784, 2010), "night", m, S)!.field, "cash"); // 739 over: 805 − 66
+  assert.equal(entryProblem(shift(3521, 10399, 5086, 1784, 1205), "night", m, S), null);
+});
+
+test("entry check: card slips entered twice", () => {
+  const slips = { visa: 1590, master: 367, gcc: 0, other: 0 };
+  const i = shift(6841, 14958, 0, 8158, 8370);
+  Object.assign(i.terminals[0], { mada: 3314, ...slips });
+  assert.equal(entryProblem(i, "night", null, S), null);
+  i.terminals.push({ tid: "9", channel: "dineIn", mada: 3314, ...slips });
+  assert.match(entryProblem(i, "night", null, S)!.message, /exactly the same figures/);
+  const o = shift(895, 2022, 850, 1609, 352);
+  Object.assign(o.terminals[0], { visa: 91, other: 759 }); // 759 + 91 = 850
+  assert.equal(entryProblem(o, "morning", null, S)!.field, "t0-other");
+  Object.assign(o.terminals[0], { mada: 759, other: 0 });
+  assert.equal(entryProblem(o, "morning", null, S), null);
+});
+
 test("entry check: correct handovers pass, short or over", () => {
   const m = computeTotals(shift(1240, 3504, 1040, 2588, 1125));
   assert.equal(entryProblem(shift(1240, 3504, 1040, 2588, 1125), "morning", null, S), null);
